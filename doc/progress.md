@@ -12,7 +12,7 @@ Tracking progress against the roadmap in [`doc/feasibility.md`](feasibility.md).
 | **Phase 3** | Native 64-bit Windows (`x64` MSVC `LLP64`) hardening for GCC core | **Complete** | `obstack.h` `PTR_INT_TYPE=ptrdiff_t`, 64-bit `HOST_WIDE_INT` fixes (`%W1`, `strtoll`, `CONST_INT` TImode), `/we4311 /we4312 /we4302` zero errors, 13/15 byte-identical `.s` parity with `x86` (`hello.c` strictly smaller via inline 64-bit immediate). |
 | **Phase 4** | Target runtime libraries, clean `libgcc1` & automated Saturn emulator tests | **Complete** | All 8 HP48 target deliverables (`GCCLDD`, `crt0.o`, `libgcc`, `libc`, `libcore`, `libgraph`, `libm`, `libmalloc`) built via CMake; pure-Saturn `libgcc1` (no `HXSDIV`), true `ashr`, completed `saturn.c` float stubs, fixed 4-bit-unit string builtins, and 7-suite Saturn CPU emulator test suite passing `4/4` on `x64` & `x86`. |
 | **Phase 5** | HP49G target support (`rom_hp49.h`, `GCCLDD49`, `"HPHP49-C"`, `libgraph`) | **Complete** | `-mhp48`/`-mhp49` driver/backend/linker flags; `rom_hp49.h` & `GCCLDD49` verified against `kasm/kasm/share/entry49.a`; HP49G `libgraph`, portable `libm_hp49.c`, dual HP48/HP49G library builds, `frame_pointer_used_between_p` `JUMP_INSN` bugfix, and `5/5` CTests passing (including 34 HP49G FP/libm + LCD emulator checks). |
-| **Phase 6** | Linux verification, CI & polish | Pending | GitHub Actions matrix (MSVC `x64` + Ubuntu `x86_64`). |
+| **Phase 6** | Linux verification, install/packaging & documentation | **Complete** | Verified in WSL2 Ubuntu (`x86_64`, **GCC 15.2.0** & **Clang 21.1.8**) with `5/5` CTests passing; fixed `LP64` `uint64_t` overload ambiguity and glibc `sys_nerr` removal; verified **14/14** SHA-256 bit-for-bit parity between Windows `x64` and Linux `x86_64`; added relocatable `cmake --install` rules and `README.md`. |
 
 ---
 
@@ -95,6 +95,16 @@ Tracking progress against the roadmap in [`doc/feasibility.md`](feasibility.md).
 - Fixed a 31-year-old frame-pointer corruption bug in `src/gcc/config/saturn/saturn.c:frame_pointer_used_between_p` (uncovered by Saturn emulator execution of `exp()`): added `JUMP_INSN` and `BARRIER` checks so `optimize_adjacent_addition()` never merges `D1` frame-pointer adjustments across branches.
 - Extended `tests/emu/saturn_emu.py` with 15-digit decimal ML floating-point (`SPLITA`, `SPLITAC`, `ADDF`, `MULTF`, `DIVF`, `SQRTF`, `TST15`) and HP49G display (`d0_row1`, `DispOn`) ROM traps, and added `tests/emu/test_hp49_target.py` (CTest `hp49_target_e2e`).
 - Verified `5/5` CTest suites passing on both `win-ninja-x64` and `win-ninja-x86`.
+
+## Phase 6 Log
+- Verified full Linux `x86_64` (`LP64`) builds and all `5/5` CTest suites in WSL2 Ubuntu under **both GCC 15.2.0 (`linux-gcc-x64`) and Clang 21.1.8 (`linux-clang-x64`)**:
+  - Fixed `LP64` `Symbol(..., uint64_t)` overload ambiguity in `tests/unit/test_binutils_common.cpp` (`unsigned long long` vs `uint64_t`).
+  - Fixed glibc 2.32+ `sys_nerr` removal in `src/gcc/overrides/gcc.c` (`pfatal_with_name`, `perror_with_name`, `perror_exec` now call `my_strerror(errno)` directly under `HAVE_STRERROR`).
+  - Added `-Wno-deprecated-non-prototype` for Clang builds of legacy K&R GCC 2.7.2 sources in `src/gcc/CMakeLists.txt`.
+- Verified **14 / 14 SHA-256 bit-for-bit binary parity** across all HP48 and HP49G deliverables (`GCCLDD`, `GCCLDD49`, and all 12 `.sl` shared libraries) between Windows `x64` MSVC (`LLP64`) and Linux `x86_64` GCC 15.2 (`LP64`).
+- Added complete relocatable `cmake --install` rules in `src/gcc/CMakeLists.txt` (`as`/`ld`) and `src/target/CMakeLists.txt` (`include/`, `lib/hp48/`, `lib/hp49/`, `download/hp48/`, `download/hp49/`) and verified standalone installed `xgcc` compiling & linking both HP48 (`HPHP48-E`) and HP49G (`HPHP49-C`) binaries on both Windows `x64` and Linux `x86_64`.
+- Authored top-level `README.md` with build, install, `-mhp48`/`-mhp49` usage, calculator deployment, and test documentation.
+
 
 
 

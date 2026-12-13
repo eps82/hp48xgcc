@@ -4784,10 +4784,14 @@ pfatal_with_name (name)
 {
   char *s;
 
+#ifdef HAVE_STRERROR
+  s = concat ("%s: ", my_strerror (errno));
+#else
   if (errno < sys_nerr)
     s = concat ("%s: ", my_strerror( errno ));
   else
     s = "cannot open `%s'";
+#endif
   fatal (s, name);
 }
 
@@ -4797,10 +4801,14 @@ perror_with_name (name)
 {
   char *s;
 
+#ifdef HAVE_STRERROR
+  s = concat ("%s: ", my_strerror (errno));
+#else
   if (errno < sys_nerr)
     s = concat ("%s: ", my_strerror( errno ));
   else
     s = "cannot open `%s'";
+#endif
   error (s, name);
 }
 
@@ -4810,11 +4818,16 @@ perror_exec (name)
 {
   char *s;
 
+#ifdef HAVE_STRERROR
+  s = concat ("installation problem, cannot exec `%s': ",
+	      my_strerror (errno));
+#else
   if (errno < sys_nerr)
     s = concat ("installation problem, cannot exec `%s': ",
 		my_strerror (errno));
   else
     s = "installation problem, cannot exec `%s'";
+#endif
   error (s, name);
 }
 

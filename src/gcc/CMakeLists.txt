@@ -90,6 +90,11 @@ function(gcc_apply_c_flags target_name)
       -Wno-switch
       -Wno-format
     )
+    if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+      target_compile_options(${target_name} PRIVATE
+        -Wno-deprecated-non-prototype
+      )
+    endif()
   endif()
 endfunction()
 
@@ -321,3 +326,15 @@ install(TARGETS xgcc cc1 saturn-cpp
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/specs"
   DESTINATION "${CMAKE_INSTALL_BINDIR}"
 )
+if(TARGET class)
+  install(PROGRAMS "$<TARGET_FILE:class>"
+    DESTINATION "${CMAKE_INSTALL_BINDIR}"
+    RENAME "as${CMAKE_EXECUTABLE_SUFFIX}"
+  )
+endif()
+if(TARGET clld)
+  install(PROGRAMS "$<TARGET_FILE:clld>"
+    DESTINATION "${CMAKE_INSTALL_BINDIR}"
+    RENAME "ld${CMAKE_EXECUTABLE_SUFFIX}"
+  )
+endif()

@@ -151,7 +151,7 @@ void test_object_serialization() {
     sym_fn.numerical = false;
     out_obj.exports[sym_fn.name] = sym_fn;
 
-    Symbol sym_num("CONST_64", 0x123456789ABCDEF0ULL);
+    Symbol sym_num("CONST_64", static_cast<uint64_t>(0x123456789ABCDEF0ULL));
     sym_num.numerical = true;
     out_obj.exports[sym_num.name] = sym_num;
 

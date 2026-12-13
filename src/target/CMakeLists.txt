@@ -190,7 +190,30 @@ function(saturn_add_target_suite TARGET_ID TARGET_FLAG GCCLDD_NAME GCCLDD_SRC MI
       "${TARGET_ID}_libmalloc"
       "${TARGET_ID}_libm"
   )
+
+  # Relocatable install layout alongside xgcc
+  install(FILES "${CRT0_OBJ}"
+    DESTINATION "${CMAKE_INSTALL_BINDIR}/lib/${TARGET_ID}"
+  )
+  install(FILES "${GCCLDD_OUT}"
+    DESTINATION "download/${TARGET_ID}"
+  )
+  foreach(LIB IN ITEMS libgcc libc libcore libgraph libmalloc libm)
+    install(FILES
+      "${CMAKE_CURRENT_BINARY_DIR}/${TARGET_ID}/${LIB}.slo"
+      "${CMAKE_CURRENT_BINARY_DIR}/${TARGET_ID}/${LIB}.sl"
+      DESTINATION "${CMAKE_INSTALL_BINDIR}/lib/${TARGET_ID}"
+    )
+    install(FILES
+      "${CMAKE_CURRENT_BINARY_DIR}/${TARGET_ID}/${LIB}.sl"
+      DESTINATION "download/${TARGET_ID}"
+    )
+  endforeach()
 endfunction()
+
+install(DIRECTORY "${HP48_TARGET_PUBLIC_INC}/"
+  DESTINATION "${CMAKE_INSTALL_BINDIR}/include"
+)
 
 # Build both HP48 (default, also mirrored at bin/ top-level) and HP49G
 saturn_add_target_suite(hp48 -mhp48 GCCLDD   GCCLDD.s   TRUE)
