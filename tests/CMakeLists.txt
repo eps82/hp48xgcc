@@ -1,2 +1,30 @@
-# Automated unit, sample build, and Saturn emulator verification tests (CTest).
-message(STATUS "tests: scaffold initialized (tests will be added in Phase 1+)")
+find_package(Python3 COMPONENTS Interpreter QUIET)
+
+if(HP48XGCC_BUILD_BINUTILS)
+  add_executable(test_binutils_common
+    unit/test_binutils_common.cpp
+  )
+  target_link_libraries(test_binutils_common PRIVATE saturn_binutils_common)
+  if(MSVC)
+    target_compile_options(test_binutils_common PRIVATE /W3)
+  else()
+    target_compile_options(test_binutils_common PRIVATE -Wall -Wextra)
+  endif()
+
+  add_test(NAME binutils_common_unit
+    COMMAND test_binutils_common
+  )
+
+  if(Python3_FOUND)
+    add_test(NAME binutils_pipeline_e2e
+      COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_binutils_pipeline.py"
+        --class-exe "$<TARGET_FILE:class>"
+        --clld-exe "$<TARGET_FILE:clld>"
+        --objdump-exe "$<TARGET_FILE:saturn-objdump>"
+        --orig-src "${HP48XGCC_ORIG_SOURCE_DIR}"
+    )
+  else()
+    message(WARNING "Python3 not found: skipping binutils_pipeline_e2e CTest registration")
+  endif()
+endif()
