@@ -881,6 +881,12 @@
   [(set (match_operand:TI 0 "register_operand" "=a")
         (sign_extend:TI (match_operand:HI 1 "register_operand" "c")))]
   ""
+  "move.1 #1,p\;jsr ___extendti")
+
+(define_insn "extendsiti2"
+  [(set (match_operand:TI 0 "register_operand" "=a")
+        (sign_extend:TI (match_operand:SI 1 "register_operand" "c")))]
+  ""
   "move.1 #3,p\;jsr ___extendti")
 
 (define_insn "extendditi2"

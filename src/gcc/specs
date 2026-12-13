@@ -1,6 +1,9 @@
 *cpp:
 %{v}
 
+*cc1:
+%{!fbuiltin:-fno-builtin}
+
 *asm:
 %{exe}
 

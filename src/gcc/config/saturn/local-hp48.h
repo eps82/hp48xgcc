@@ -1030,6 +1030,9 @@ extern int saturn_real_cmp		PROTO ((REAL_VALUE_TYPE,
 						REAL_VALUE_TYPE));
 
 extern int saturn_significand_size	PROTO ((enum machine_mode));
+extern HOST_WIDE_INT saturn_real_fix		PROTO ((REAL_VALUE_TYPE));
+extern unsigned HOST_WIDE_INT saturn_real_unsigned_fix PROTO ((REAL_VALUE_TYPE));
+extern REAL_VALUE_TYPE saturn_real_rndzint	PROTO ((REAL_VALUE_TYPE));
 
 
 #define REAL_ARITHMETIC(VALUE,CODE,D1,D2) \
@@ -1065,13 +1068,9 @@ extern int saturn_significand_size	PROTO ((enum machine_mode));
 #define REAL_VALUE_ISINF(X)		(0)
 #define REAL_VALUE_ISNAN(X)		(0)
 
-/*
- * UNFINISHED STUFF ...
- */
-
-#define REAL_VALUE_FIX(X)		(int)(0)
-#define REAL_VALUE_UNSIGNED_FIX(X)	(unsigned)(0)
-#define REAL_VALUE_RNDZINT(X)		(X)
-#define REAL_VALUE_UNSIGNED_RNDZINT(X)  (X)
+#define REAL_VALUE_FIX(X)		saturn_real_fix (X)
+#define REAL_VALUE_UNSIGNED_FIX(X)	saturn_real_unsigned_fix (X)
+#define REAL_VALUE_RNDZINT(X)		saturn_real_rndzint (X)
+#define REAL_VALUE_UNSIGNED_RNDZINT(X)  saturn_real_rndzint (X)
 #define CHECK_FLOAT_VALUE(mode, d, overflow) {}
 

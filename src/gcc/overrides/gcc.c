@@ -2415,6 +2415,8 @@ process_command (argc, argv)
     {
       add_prefix (&exec_prefixes, gcc_exec_prefix, 0, 0, NULL_PTR);
       add_prefix (&startfile_prefixes, gcc_exec_prefix, 0, 0, NULL_PTR);
+      add_prefix (&include_prefixes, concat (gcc_exec_prefix, "include"),
+		  0, 0, NULL_PTR);
     }
 
   /* COMPILER_PATH and LIBRARY_PATH have values

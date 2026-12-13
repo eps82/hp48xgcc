@@ -64,3 +64,7 @@ CMakeCache.txt
 CMakeFiles/
 compile_commands.json
 
+# Python caches
+__pycache__/
+*.py[cod]
+

@@ -31,7 +31,7 @@ include(CTest)
 # ---------------------------------------------------------------------------
 option(HP48XGCC_BUILD_BINUTILS     "Build modernized Saturn binutils (class, clld, objdump)" ON)
 option(HP48XGCC_BUILD_GCC          "Build GCC 2.7.2 Saturn cross-compiler (xgcc, cc1, cpp)"  ON)
-option(HP48XGCC_BUILD_TARGET_LIBS  "Build HP48/HP49G target libraries (requires xgcc)"       OFF)
+option(HP48XGCC_BUILD_TARGET_LIBS  "Build HP48/HP49G target libraries (requires xgcc)"       ON)
 option(HP48XGCC_BUILD_TESTS        "Build and register unit/integration tests"               ON)
 
 set(HP48XGCC_DEFAULT_TARGET "hp48" CACHE STRING "Default calculator target (hp48 or hp49)")

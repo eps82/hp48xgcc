@@ -10,7 +10,7 @@ Tracking progress against the roadmap in [`doc/feasibility.md`](feasibility.md).
 | **Phase 1** | Modernize binutils (`class`, `clld`, `objdump`) — C++17, remove `LKV`, fixed-width `.o`/`.slo` | **Complete** | Zero-warning MSVC x64 & x86 builds; `LKV` fully replaced with C++17 STL + fixed-width LE I/O; CTest unit & E2E pipeline tests passing. |
 | **Phase 2** | Bring up GCC 2.7.2 + fixed `config-saturn` via CMake (Win32 MSVC & Linux `x86_64`) | **Complete** | Full CMake overlay (`src/gcc/`) builds all 14 generators, `cpp`, `cc1`, and `xgcc` (with auto-prefix discovery); 14 C samples, BCD FP folding, and full C-to-HP48 binary link (`hello`) passing in CTest. |
 | **Phase 3** | Native 64-bit Windows (`x64` MSVC `LLP64`) hardening for GCC core | **Complete** | `obstack.h` `PTR_INT_TYPE=ptrdiff_t`, 64-bit `HOST_WIDE_INT` fixes (`%W1`, `strtoll`, `CONST_INT` TImode), `/we4311 /we4312 /we4302` zero errors, 13/15 byte-identical `.s` parity with `x86` (`hello.c` strictly smaller via inline 64-bit immediate). |
-| **Phase 4** | Target runtime libraries, clean `libgcc1` & automated Saturn emulator tests | Pending | Re-implement missing `libgcc1` helpers cleanly; reuse `kasm` emulator harness. |
+| **Phase 4** | Target runtime libraries, clean `libgcc1` & automated Saturn emulator tests | **Complete** | All 8 HP48 target deliverables (`GCCLDD`, `crt0.o`, `libgcc`, `libc`, `libcore`, `libgraph`, `libm`, `libmalloc`) built via CMake; pure-Saturn `libgcc1` (no `HXSDIV`), true `ashr`, completed `saturn.c` float stubs, fixed 4-bit-unit string builtins, and 7-suite Saturn CPU emulator test suite passing `4/4` on `x64` & `x86`. |
 | **Phase 5** | HP49G target support (`rom_hp49.h`, `GCCLDD49`, `"HPHP49-C"`, `libgraph`) | Pending | Verified against `kasm/kasm/share/entry49.a`. |
 | **Phase 6** | Linux verification, CI & polish | Pending | GitHub Actions matrix (MSVC `x64` + Ubuntu `x86_64`). |
 
@@ -64,6 +64,21 @@ Tracking progress against the roadmap in [`doc/feasibility.md`](feasibility.md).
   - `13/15` produce byte-for-byte identical `.s` assembly between `x64` and `x86`.
   - `hello.c` emits cleaner inline `move.16 #$ffffff00000fffff,c` on `x64` (saving constant pool + 16 nibbles of stack frame; verified via `objdump`).
   - `reverse.c` differs only in equivalent register allocation ordering (`r0`/`r1`/`r3`).
+
+## Phase 4 Log
+- Ported HP48 public headers (`src/target/include/`) and runtime library sources (`src/target/lib-source/`) into a clean CMake build (`src/target/CMakeLists.txt`), building and staging `GCCLDD`, `crt0.o`, `libgcc`, `libc`, `libcore`, `libgraph`, `libm`, and `libmalloc` alongside `xgcc`.
+- Added automatic `<exe_dir>/include` discovery in `src/gcc/overrides/gcc.c`, allowing zero-flag compilation and linking (`xgcc -O2 hello.c -lcore -o hello`) with no `-I`, `-L`, or `-B` flags.
+- Rewrote `src/target/lib-source/libgcc/libgcc1.S` as clean, pure-Saturn assembly (zero HP48-only ROM `HXSDIV` dependency, ready for HP49G):
+  - Sign-extension: `___extendti` (fixed positive-path `P=7` restoration bug), `___extenddi`, `___extendsi`, `___extendsidi2`; fixed `saturn.md` `extendhiti2` (`#1,p`) and added `extendsiti2`.
+  - Variable shifts (`___ashldi2`, `___lshrdi2`, `___ashrdi2`, `___ashlti2`, `___lshrti2`, `___ashrti2`) preserving `C` via hardware `RSTK` (`push`/`pop`), plus true two's-complement arithmetic right shift (`~lshr(~x, n)`) for both variable and constant shifts (`saturn.c:output_shift_insn`).
+  - Bitwise XOR (`___xorhi3`, `___xorsi3`, `___xordi3`, `___xorti3`), multiplication (`___mulsi3`, `___mulpdi3`, `___muldi3`, `___multi3`), and pure-Saturn 64-bit unsigned/signed division & modulo (`___udivsi3`/`___umodsi3`/`___divsi3`/`___modsi3`/`___udivdi3`/`___umoddi3`/`___divdi3`/`___moddi3`/`___udivti3`/`___umodti3`/`___divti3`/`___modti3`).
+- Completed host constant-folding float routines in `src/gcc/config/saturn/saturn.c` & `local-hp48.h`: fixed `saturn_real_ldexp` (`x * 2^n` instead of `x * n`), implemented `saturn_real_to_int`, `saturn_real_fix`, `saturn_real_unsigned_fix`, `saturn_real_rndzint`, and 16-nibble BCD pack/unpack (`saturn_real_{to,from}_{float,double}`).
+- Fixed two additional real compiler/binutils bugs uncovered by emulator execution:
+  - Disabled GCC's broken 8-bit-unit string builtins (`-fno-builtin` by default in `src/gcc/specs`) which truncated constant `strcpy`/`memcpy` lengths in half on 4-bit-unit Saturn.
+  - Fixed `DImode` unsigned high-bit `dcr.8` emission in `saturn.c:saturn_output_addr_const` and two opcode decoding bugs (`CRnEX` and `rSRB.F`) in `src/binutils/objdump/disasm.c`.
+- Built self-contained nibble-accurate Saturn CPU emulator + `clld`/`GCCLDD` binary loader (`tests/emu/saturn_emu.py`) and 7-suite C runtime execution test (`tests/emu/test_emu_c_runtime.py`, CTest `emu_c_runtime_e2e`) verifying recursion, 8/16/32/64-bit arithmetic, signed/unsigned `/` and `%`, constant & variable shifts, extensions, relocations, `libc`, `libmalloc`, and host float folding.
+- Enabled `HP48XGCC_BUILD_TARGET_LIBS=ON` by default in `CMakeLists.txt` and `CMakePresets.json`; verified `4/4` CTest suites passing on both `win-ninja-x64` and `win-ninja-x86`.
+
 
 
 

@@ -285,11 +285,17 @@ target_compile_definitions(xgcc PRIVATE
 )
 
 # Stage specs, as (class), and ld (clld) alongside xgcc in ${CMAKE_BINARY_DIR}/bin
-add_custom_command(TARGET xgcc POST_BUILD
+set(GCC_SPECS_STAGED "${CMAKE_CURRENT_BINARY_DIR}/specs.staged")
+add_custom_command(
+  OUTPUT "${GCC_SPECS_STAGED}"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
     "${CMAKE_CURRENT_SOURCE_DIR}/specs"
     "$<TARGET_FILE_DIR:xgcc>/specs"
+  COMMAND ${CMAKE_COMMAND} -E touch "${GCC_SPECS_STAGED}"
+  DEPENDS xgcc "${CMAKE_CURRENT_SOURCE_DIR}/specs"
+  COMMENT "Staging xgcc specs"
 )
+add_custom_target(xgcc_specs ALL DEPENDS "${GCC_SPECS_STAGED}")
 
 if(TARGET class)
   add_dependencies(xgcc class)

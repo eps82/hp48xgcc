@@ -632,38 +632,38 @@ restart:
 	      break;
 	    size_for_qi:
 	    case QImode:
-	      if (INTVAL (x) < 0)
+	      if (INTVAL (x) < 0 || INTVAL (x) > 0xf)
 	        fprintf (file, "$%x", (unsigned int)(INTVAL (x) & 0xf));
 	      else
-	        fprintf (file, "%ld", (long) INTVAL (x));
+	        fprintf (file, "%lu", (unsigned long)(INTVAL (x) & 0xf));
 	      break;
 	    size_for_hi:
 	    case HImode:
-	      if (INTVAL (x) < 0)
+	      if (INTVAL (x) < 0 || INTVAL (x) > 0xff)
 	        fprintf (file, "$%x", (unsigned int)(INTVAL (x) & 0xff));
 	      else
-	        fprintf (file, "%ld", (long) INTVAL (x));
+	        fprintf (file, "%lu", (unsigned long)(INTVAL (x) & 0xff));
 	      break;
 	    size_for_si:
 	    case SImode:
-	      if (INTVAL (x) < 0)
+	      if (INTVAL (x) < 0 || INTVAL (x) > 0xffff)
 	        fprintf (file, "$%x", (unsigned int)(INTVAL (x) & 0xffff));
 	      else
-	        fprintf (file, "%ld", (long) INTVAL (x));
+	        fprintf (file, "%lu", (unsigned long)(INTVAL (x) & 0xffff));
 	      break;
 	    size_for_pdi:
 	    case PDImode:
-	      if (INTVAL (x) < 0)
+	      if (INTVAL (x) < 0 || INTVAL (x) > 0xfffff)
 	        fprintf (file, "$%x", (unsigned int)(INTVAL (x) & 0xfffff));
 	      else
-	        fprintf (file, "%ld", (long) INTVAL (x));
+	        fprintf (file, "%lu", (unsigned long)(INTVAL (x) & 0xfffff));
 	      break;
 	    size_for_di:
 	    case DImode:
-	      if (INTVAL (x) < 0)
+	      if (INTVAL (x) < 0 || INTVAL (x) > 0x7fffffffLL)
 	        fprintf (file, "$%08lx", (unsigned long)(INTVAL (x) & 0xffffffffUL));
 	      else
-	        fprintf (file, "%ld", (long) INTVAL (x));
+	        fprintf (file, "%lu", (unsigned long)(INTVAL (x) & 0xffffffffUL));
 	      break;
 
 	    size_for_ti_int:
@@ -1099,6 +1099,66 @@ output_shift_insn (operands, type, sense)
 	n = INTVAL (operands[2]);
 	if (n <= 0)
 	  return "";
+	if (type == 'a' && sense == 'r')
+	  {
+	    /* True arithmetic right shift using identity: ashr(x,n) = ~lshr(~x,n) for x < 0. */
+	    static int ashr_lbl_id = 0;
+	    int lid = ++ashr_lbl_id;
+	    int rem;
+	    const char *top_p = p;
+
+	    if (!top_p && GET_MODE (operands[0]) == TImode)
+	      top_p = "15";
+
+	    if (top_p)
+	      {
+		sprintf (tem, "move.1 #%s,p", top_p);
+		output_asm_insn (tem, operands);
+	      }
+	    output_asm_insn ("add.p %0,%0", operands);
+	    sprintf (tem, "bcc @LashrP%d", lid);
+	    output_asm_insn (tem, operands);
+	    output_asm_insn ("lsr.p #1,%0", operands);
+	    sprintf (tem, "not.%s %%0", fs);
+	    output_asm_insn (tem, operands);
+	    output_asm_insn ("sub.p #8,%0", operands);
+	    rem = n;
+	    while (rem % 4)
+	      {
+		rem--;
+		sprintf (tem, "lsr.%s #1,%%0", fs);
+		output_asm_insn (tem, operands);
+	      }
+	    while (rem)
+	      {
+		rem -= 4;
+		sprintf (tem, "lsr.%s #4,%%0", fs);
+		output_asm_insn (tem, operands);
+	      }
+	    sprintf (tem, "not.%s %%0", fs);
+	    output_asm_insn (tem, operands);
+	    sprintf (tem, "bra @LashrE%d", lid);
+	    output_asm_insn (tem, operands);
+	    fprintf (asm_out_file, "@LashrP%d\n", lid);
+	    output_asm_insn ("lsr.p #1,%0", operands);
+	    rem = n;
+	    while (rem % 4)
+	      {
+		rem--;
+		sprintf (tem, "lsr.%s #1,%%0", fs);
+		output_asm_insn (tem, operands);
+	      }
+	    while (rem)
+	      {
+		rem -= 4;
+		sprintf (tem, "lsr.%s #4,%%0", fs);
+		output_asm_insn (tem, operands);
+	      }
+	    fprintf (asm_out_file, "@LashrE%d\n", lid);
+	    if (top_p)
+	      output_asm_insn ("move.1 #7,p", operands);
+	    return "";
+	  }
 	if (p)
 	  {
 	    sprintf (tem, "move.1 #%s,p", p);
@@ -1118,7 +1178,7 @@ output_shift_insn (operands, type, sense)
 	  }
 	if (p)
 	  {
-	    sprintf (tem, "move.1 #7,p", p);
+	    sprintf (tem, "move.1 #7,p");
 	    output_asm_insn (tem, operands);
 	  }
       }
@@ -1560,16 +1620,108 @@ saturn_real_from_ulong (unsigned HOST_WIDE_INT l)
   return x;
 }
 
+static void
+saturn_u2_add (alo, ahi, blo, bhi, rlo, rhi)
+  unsigned HOST_WIDE_INT alo, ahi, blo, bhi;
+  unsigned HOST_WIDE_INT *rlo, *rhi;
+{
+  unsigned HOST_WIDE_INT lo = alo + blo;
+  unsigned HOST_WIDE_INT carry = (lo < alo) ? 1 : 0;
+  *rlo = lo;
+  *rhi = ahi + bhi + carry;
+}
+
 void
 saturn_real_to_int (lo, hi, x)
   HOST_WIDE_INT *lo;
   HOST_WIDE_INT *hi;
   REAL_VALUE_TYPE x;
 {
-  /* UNFINISHED */
+  unsigned HOST_WIDE_INT ulo = 0, uhi = 0;
+  unsigned char digits[15];
+  unsigned long long m = x.mant;
+  int i, e;
 
-  *lo = 0;
-  *hi = 0;
+  if (m == 0 || x.esign < 0)
+    {
+      *lo = 0;
+      *hi = 0;
+      return;
+    }
+
+  for (i = 14; i >= 0; i--)
+    {
+      digits[i] = (unsigned char)(m % 10);
+      m /= 10;
+    }
+
+  e = (int)x.exp;
+  if (e > 38)
+    e = 38;
+
+  for (i = 0; i <= e; i++)
+    {
+      unsigned HOST_WIDE_INT x2lo, x2hi, x4lo, x4hi, x8lo, x8hi, x10lo, x10hi;
+      unsigned HOST_WIDE_INT d = (i < 15) ? (unsigned HOST_WIDE_INT)digits[i] : 0;
+      saturn_u2_add (ulo, uhi, ulo, uhi, &x2lo, &x2hi);
+      saturn_u2_add (x2lo, x2hi, x2lo, x2hi, &x4lo, &x4hi);
+      saturn_u2_add (x4lo, x4hi, x4lo, x4hi, &x8lo, &x8hi);
+      saturn_u2_add (x8lo, x8hi, x2lo, x2hi, &x10lo, &x10hi);
+      saturn_u2_add (x10lo, x10hi, d, 0, &ulo, &uhi);
+    }
+
+  if (x.sign < 0)
+    {
+      ulo = ~ulo + 1;
+      uhi = ~uhi + (ulo == 0 ? 1 : 0);
+    }
+
+  *lo = (HOST_WIDE_INT)ulo;
+  *hi = (HOST_WIDE_INT)uhi;
+}
+
+HOST_WIDE_INT
+saturn_real_fix (x)
+  REAL_VALUE_TYPE x;
+{
+  HOST_WIDE_INT lo, hi;
+  saturn_real_to_int (&lo, &hi, x);
+  return lo;
+}
+
+unsigned HOST_WIDE_INT
+saturn_real_unsigned_fix (x)
+  REAL_VALUE_TYPE x;
+{
+  HOST_WIDE_INT lo, hi;
+  if (x.sign < 0)
+    return 0;
+  saturn_real_to_int (&lo, &hi, x);
+  return (unsigned HOST_WIDE_INT)lo;
+}
+
+REAL_VALUE_TYPE
+saturn_real_rndzint (x)
+  REAL_VALUE_TYPE x;
+{
+  unsigned long long scale = 1;
+  int drop;
+
+  if (x.mant == 0 || x.esign < 0)
+    {
+      saturn_real_clear (&x);
+      return x;
+    }
+  if (x.exp >= 14)
+    return x;
+
+  drop = 14 - (int)x.exp;
+  while (drop-- > 0)
+    scale *= 10;
+  x.mant = (x.mant / scale) * scale;
+  if (x.mant == 0)
+    saturn_real_clear (&x);
+  return x;
 }
 
 void
@@ -1621,46 +1773,113 @@ saturn_real_from_uint (x, lo, hi)
   saturn_real_copy (&dg, x);
 }
 
+static REAL_VALUE_TYPE
+saturn_real_from_bcd64 (bits)
+  unsigned long long bits;
+{
+  REAL_VALUE_TYPE r;
+  int i, e;
+  unsigned long long mant = 0;
+
+  saturn_real_clear (&r);
+  r.sign = (((bits >> 60) & 0xF) >= 8) ? -1 : 1;
+
+  for (i = 14; i >= 3; i--)
+    {
+      unsigned int d = (unsigned int)((bits >> (i * 4)) & 0xF);
+      if (d > 9)
+	d = 9;
+      mant = mant * 10 + d;
+    }
+  mant *= 1000ULL; /* scale 12-digit BCD mantissa to 15-digit internal representation */
+  if (mant == 0)
+    {
+      saturn_real_clear (&r);
+      return r;
+    }
+
+  e = (int)((bits >> 8) & 0xF) * 100
+    + (int)((bits >> 4) & 0xF) * 10
+    + (int)(bits & 0xF);
+  if (e >= 500)
+    {
+      r.esign = -1;
+      r.exp = (unsigned short)(1000 - e);
+    }
+  else
+    {
+      r.esign = 1;
+      r.exp = (unsigned short)e;
+    }
+  r.mant = mant;
+  return r;
+}
+
+static unsigned long long
+saturn_real_to_bcd64 (r)
+  REAL_VALUE_TYPE r;
+{
+  unsigned long long bits = 0;
+  unsigned long long m;
+  unsigned char digits[12];
+  long e;
+  int i;
+
+  if (r.mant == 0)
+    return 0ULL;
+
+  bits |= ((r.sign < 0) ? 9ULL : 0ULL) << 60;
+  m = r.mant / 1000ULL;
+  for (i = 11; i >= 0; i--)
+    {
+      digits[i] = (unsigned char)(m % 10);
+      m /= 10;
+    }
+  for (i = 0; i < 12; i++)
+    bits |= ((unsigned long long)digits[i]) << ((14 - i) * 4);
+
+  e = (long)r.exp;
+  if (r.esign < 0)
+    e = 1000 - e;
+  if (e < 0)
+    e = 0;
+  if (e > 999)
+    e = 999;
+  bits |= ((unsigned long long)((e / 100) % 10)) << 8;
+  bits |= ((unsigned long long)((e / 10) % 10)) << 4;
+  bits |= ((unsigned long long)(e % 10));
+  return bits;
+}
+
 REAL_VALUE_TYPE
 saturn_real_from_float (f)
   HOST_WIDE_INT f;
 {
-  REAL_VALUE_TYPE r;
-
-  /* UNFINISHED */
-
-  saturn_real_clear (&r);
-  return r;
+  return saturn_real_from_bcd64 ((unsigned long long)(unsigned HOST_WIDE_INT)f);
 }
 
 REAL_VALUE_TYPE
 saturn_real_from_double (d)
   HOST_WIDE_INT *d;
 {
-  REAL_VALUE_TYPE r;
-
-  /* UNFINISHED */
-
-  saturn_real_clear (&r);
-  return r;
+  unsigned long long lo = (unsigned long long)(unsigned long)(d[0] & 0xFFFFFFFFUL);
+  unsigned long long hi = (unsigned long long)(unsigned long)(d[1] & 0xFFFFFFFFUL);
+  return saturn_real_from_bcd64 (lo | (hi << 32));
 }
 
 long
 saturn_real_to_float (r)
   REAL_VALUE_TYPE r;
 {
-  /* UNFINISHED */
-
-  return 0;
+  return (long)(saturn_real_to_bcd64 (r) & 0xFFFFFFFFUL);
 }
 
 void
 saturn_real_to_double (REAL_VALUE_TYPE r, long *d)
 {
-  /* UNFINISHED */
-
-  d[0] = 0;
-  d[1] = 0;
+  unsigned long long bits = saturn_real_to_bcd64 (r);
+  d[0] = (long)(bits & 0xFFFFFFFFUL);
+  d[1] = (long)((bits >> 32) & 0xFFFFFFFFUL);
 }
 
 REAL_VALUE_TYPE
@@ -1698,17 +1917,33 @@ saturn_real_ldexp (x, n)
   REAL_VALUE_TYPE x;
   int n;
 {
-  REAL_VALUE_TYPE r;
+  REAL_VALUE_TYPE factor, p2;
+  int neg = 0;
 
-  saturn_real_clear (&r);
-  while (n)
+  if (x.mant == 0 || n == 0)
+    return x;
+
+  if (n < 0)
     {
-      if (n % 2)
-	r = saturn_real_add (r, x);
-      x = saturn_real_add (x, x);
-      n /= 2;
+      neg = 1;
+      n = -n;
     }
-  return r;
+
+  saturn_real_clear (&factor);
+  factor.mant = 100000000000000ULL;
+  saturn_real_clear (&p2);
+  p2.mant = 200000000000000ULL;
+
+  while (n > 0)
+    {
+      if (n & 1)
+	factor = saturn_real_mul (factor, p2);
+      n >>= 1;
+      if (n > 0)
+	p2 = saturn_real_mul (p2, p2);
+    }
+
+  return neg ? saturn_real_div (x, factor) : saturn_real_mul (x, factor);
 }
 
 int

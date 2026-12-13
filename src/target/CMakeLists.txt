@@ -1,3 +1,159 @@
-# Phase 4-5: Target runtime libraries & headers for HP48SX/GX and HP49G
-# (GCCLDD, crt0, libgcc, libc, libcore, libgraph, libm, libmalloc).
-message(STATUS "src/target: scaffold initialized (targets will be added in Phase 4)")
+# ---------------------------------------------------------------------------
+# Phase 4: HP48 target runtime libraries & headers
+# Builds: GCCLDD, crt0.o, libgcc, libc, libcore, libgraph, libm, libmalloc
+# ---------------------------------------------------------------------------
+
+if(NOT TARGET xgcc)
+  message(WARNING "src/target: xgcc target not enabled; skipping target library build")
+  return()
+endif()
+
+set(HP48_TARGET_SRC_DIR     "${CMAKE_CURRENT_SOURCE_DIR}/lib-source")
+set(HP48_TARGET_PUBLIC_INC  "${CMAKE_CURRENT_SOURCE_DIR}/include")
+set(HP48_TARGET_INTERN_INC  "${HP48_TARGET_SRC_DIR}/include")
+set(HP48_TARGET_OBJ_DIR     "${CMAKE_CURRENT_BINARY_DIR}/obj")
+set(HP48_TARGET_STAGE_DIR   "$<TARGET_FILE_DIR:xgcc>")
+set(HP48_TARGET_DL_DIR      "${CMAKE_BINARY_DIR}/download/hp48")
+
+set(HP48_TOOLCHAIN_DEPS xgcc xgcc_specs cc1 saturn-cpp class clld)
+
+file(GLOB_RECURSE HP48_PUBLIC_HEADERS CONFIGURE_DEPENDS "${HP48_TARGET_PUBLIC_INC}/*")
+file(GLOB_RECURSE HP48_INTERN_HEADERS CONFIGURE_DEPENDS "${HP48_TARGET_INTERN_INC}/*")
+
+# ---------------------------------------------------------------------------
+# Stage public headers into $<TARGET_FILE_DIR:xgcc>/include so xgcc finds
+# standard headers automatically without explicit -I flags.
+# ---------------------------------------------------------------------------
+set(HP48_HEADERS_STAMP "${CMAKE_CURRENT_BINARY_DIR}/headers.stamp")
+add_custom_command(
+  OUTPUT "${HP48_HEADERS_STAMP}"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${HP48_TARGET_STAGE_DIR}/include"
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+    "${HP48_TARGET_PUBLIC_INC}"
+    "${HP48_TARGET_STAGE_DIR}/include"
+  COMMAND ${CMAKE_COMMAND} -E touch "${HP48_HEADERS_STAMP}"
+  DEPENDS ${HP48_PUBLIC_HEADERS}
+  COMMENT "Staging HP48 target headers"
+)
+add_custom_target(hp48_target_headers DEPENDS "${HP48_HEADERS_STAMP}")
+
+# ---------------------------------------------------------------------------
+# Helper: compile a single .c or .S source file with xgcc
+# ---------------------------------------------------------------------------
+function(hp48_compile_obj OUT_OBJ SUBDIR SRC_NAME)
+  set(SRC_PATH "${HP48_TARGET_SRC_DIR}/${SUBDIR}/${SRC_NAME}")
+  get_filename_component(STEM "${SRC_NAME}" NAME_WE)
+  set(OBJ_PATH "${HP48_TARGET_OBJ_DIR}/${SUBDIR}/${STEM}.o")
+
+  get_filename_component(EXT "${SRC_NAME}" EXT)
+  if(EXT STREQUAL ".c")
+    set(FLAGS -Wall -O2)
+  else()
+    set(FLAGS)
+  endif()
+
+  add_custom_command(
+    OUTPUT "${OBJ_PATH}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${HP48_TARGET_OBJ_DIR}/${SUBDIR}"
+    COMMAND "$<TARGET_FILE:xgcc>" -c ${FLAGS}
+      -I"${HP48_TARGET_PUBLIC_INC}"
+      -I"${HP48_TARGET_INTERN_INC}"
+      "${SRC_PATH}" -o "${OBJ_PATH}"
+    DEPENDS ${HP48_TOOLCHAIN_DEPS} "${SRC_PATH}" ${HP48_PUBLIC_HEADERS} ${HP48_INTERN_HEADERS}
+    COMMENT "Compiling HP48 ${SUBDIR}/${SRC_NAME}"
+  )
+  set(${OUT_OBJ} "${OBJ_PATH}" PARENT_SCOPE)
+endfunction()
+
+# ---------------------------------------------------------------------------
+# Helper: build a shared calculator library (<name>.sl + <name>.slo)
+# ---------------------------------------------------------------------------
+function(hp48_add_shared_lib LIB_NAME SUBDIR)
+  set(OBJS)
+  foreach(SRC IN LISTS ARGN)
+    hp48_compile_obj(OBJ "${SUBDIR}" "${SRC}")
+    list(APPEND OBJS "${OBJ}")
+  endforeach()
+
+  set(BUILD_LIB_BASE "${CMAKE_CURRENT_BINARY_DIR}/${LIB_NAME}")
+  set(BUILD_SL       "${BUILD_LIB_BASE}.sl")
+  set(BUILD_SLO      "${BUILD_LIB_BASE}.slo")
+  set(STAGE_STAMP    "${CMAKE_CURRENT_BINARY_DIR}/${LIB_NAME}.staged")
+
+  add_custom_command(
+    OUTPUT "${BUILD_SL}" "${BUILD_SLO}"
+    COMMAND "$<TARGET_FILE:xgcc>" -nostdlib -shared -o "${BUILD_LIB_BASE}" ${OBJS}
+    DEPENDS ${HP48_TOOLCHAIN_DEPS} ${OBJS}
+    COMMENT "Linking HP48 shared library ${LIB_NAME}"
+  )
+
+  add_custom_command(
+    OUTPUT "${STAGE_STAMP}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${HP48_TARGET_DL_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${BUILD_SLO}" "${HP48_TARGET_STAGE_DIR}/${LIB_NAME}.slo"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${BUILD_SL}"  "${HP48_TARGET_STAGE_DIR}/${LIB_NAME}.sl"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${BUILD_SL}"  "${HP48_TARGET_DL_DIR}/${LIB_NAME}.sl"
+    COMMAND ${CMAKE_COMMAND} -E touch "${STAGE_STAMP}"
+    DEPENDS "${BUILD_SL}" "${BUILD_SLO}"
+    COMMENT "Staging HP48 shared library ${LIB_NAME}"
+  )
+
+  add_custom_target("hp48_${LIB_NAME}" DEPENDS "${STAGE_STAMP}")
+endfunction()
+
+# ---------------------------------------------------------------------------
+# crt0.o (startup stub)
+# ---------------------------------------------------------------------------
+hp48_compile_obj(CRT0_OBJ "stub" "crt0.S")
+set(CRT0_STAMP "${CMAKE_CURRENT_BINARY_DIR}/crt0.staged")
+add_custom_command(
+  OUTPUT "${CRT0_STAMP}"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CRT0_OBJ}" "${HP48_TARGET_STAGE_DIR}/crt0.o"
+  COMMAND ${CMAKE_COMMAND} -E touch "${CRT0_STAMP}"
+  DEPENDS "${CRT0_OBJ}"
+  COMMENT "Staging HP48 crt0.o"
+)
+add_custom_target(hp48_crt0 DEPENDS "${CRT0_STAMP}")
+
+# ---------------------------------------------------------------------------
+# GCCLDD (on-calculator dynamic linker/relocator)
+# ---------------------------------------------------------------------------
+set(GCCLDD_SRC "${HP48_TARGET_SRC_DIR}/gccldd/GCCLDD.s")
+set(GCCLDD_OUT "${HP48_TARGET_DL_DIR}/GCCLDD")
+add_custom_command(
+  OUTPUT "${GCCLDD_OUT}"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${HP48_TARGET_DL_DIR}"
+  COMMAND "$<TARGET_FILE:class>" -exe -o "${GCCLDD_OUT}" "${GCCLDD_SRC}"
+  DEPENDS class "${GCCLDD_SRC}"
+  COMMENT "Assembling HP48 GCCLDD dynamic linker"
+)
+add_custom_target(hp48_gccldd DEPENDS "${GCCLDD_OUT}")
+
+# ---------------------------------------------------------------------------
+# Shared runtime libraries
+# ---------------------------------------------------------------------------
+hp48_add_shared_lib(libgcc    libgcc    lib0.S libgcc1.S floatlib.S)
+hp48_add_shared_lib(libc      libc      stack.S string_c.c)
+hp48_add_shared_lib(libcore   libcore   coreleft.S memory.S)
+hp48_add_shared_lib(libgraph  libgraph  detect.S lcd.S __fb.c)
+hp48_add_shared_lib(libmalloc libmalloc malloc.c)
+hp48_add_shared_lib(libm      libm
+  acos.S acosh.S asin.S asinh.S atan.S atan2.S atanh.S
+  ceil.S cos.S cosh.S exp.S expm1.S fabs.S floor.S
+  hypot.S lgamma.c log.S log10.S log1p.S sin.S sinh.S
+  sqrt.S tan.S tanh.S
+)
+
+# Umbrella target built by default when HP48XGCC_BUILD_TARGET_LIBS=ON
+add_custom_target(hp48_target_libs ALL
+  DEPENDS
+    hp48_target_headers
+    hp48_crt0
+    hp48_gccldd
+    hp48_libgcc
+    hp48_libc
+    hp48_libcore
+    hp48_libgraph
+    hp48_libmalloc
+    hp48_libm
+)

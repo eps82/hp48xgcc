@@ -38,4 +38,13 @@ if(HP48XGCC_BUILD_GCC AND HP48XGCC_BUILD_BINUTILS AND Python3_FOUND)
       --objdump-exe "$<TARGET_FILE:saturn-objdump>"
       --orig-src "${HP48XGCC_ORIG_SOURCE_DIR}"
   )
+
+  if(HP48XGCC_BUILD_TARGET_LIBS)
+    add_test(NAME emu_c_runtime_e2e
+      COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/emu/test_emu_c_runtime.py"
+        --xgcc-exe "$<TARGET_FILE:xgcc>"
+        --shlib-dir "$<TARGET_FILE_DIR:xgcc>"
+    )
+  endif()
 endif()

@@ -598,21 +598,20 @@ disasm_1 (addr, out)
 
     case 2:
       fn = read_nibble ((*addr)++);
+      c = (char) ((fn < 8) ? 'A' : 'C');
       fn = (fn & 7);
       if (fn > 4)
 	fn -= 4;
       switch (disassembler_mode)
 	{
 	case HP_MNEMONICS:
-	  c = (char) ((fn < 8) ? 'A' : 'C');
 	  sprintf (buf, "%cR%dEX", c, fn);
 	  p = append_str (out, buf);
 	  break;
 	case CLASS_MNEMONICS:
 	  p = append_str (out, "exg.w");
 	  p = append_tab (out);
-	  c = (char) ((fn < 8) ? 'a' : 'c');
-	  sprintf (buf, "%c, r%d", c, fn);
+	  sprintf (buf, "%c, r%d", (c == 'A') ? 'a' : 'c', fn);
 	  p = append_str (p, buf);
 	  break;
 	default:
@@ -1094,6 +1093,8 @@ disasm_8 (addr, out)
 	  break;
 
 	case 9:
+	  fn = read_nibble ((*addr)++);
+	  n = read_nibble ((*addr)++);
 	  switch (disassembler_mode)
 	    {
 	    case HP_MNEMONICS:
@@ -1101,11 +1102,11 @@ disasm_8 (addr, out)
 		       op_str_81[(n & 3) + 4 * disassembler_mode]);
 	      p = append_str (out, buf);
 	      p = append_tab (out);
-	      p = append_field (p, read_nibble ((*addr)++));
+	      p = append_field (p, fn);
 	      break;
 	    case CLASS_MNEMONICS:
 	      p = append_str (out, "lsr");
-	      p = append_field (p, read_nibble ((*addr)++));
+	      p = append_field (p, fn);
 	      p = append_tab (out);
 	      p = append_str (p, "#1, ");
 	      p = append_str (p, op_str_81[(n & 3) + 4 * disassembler_mode]);
