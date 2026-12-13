@@ -2425,7 +2425,7 @@ NibStr & line_nibs(void) {
 			norm_err("XREF pseudo-op ignored due to '-exe' switch");
 			cod = true;
 		} 
-	} else if ( obc == "DBGFILE" || obc == "DBGLOC" || obc == "DBGFUNC" || obc == "DBGENDFUNC" ) {
+	} else if ( obc == "DBGFILE" || obc == "DBGLOC" || obc == "DBGFUNC" || obc == "DBGENDFUNC" || obc == "DBGSTAB" ) {
 		// Zero-length debug metadata directives; recorded in pass 2 at exact adr
 		cod = false;
 	} else {
@@ -2861,6 +2861,53 @@ void line_nibs2(void) {
 				obj.debug_funcs[cur_dbg_func_idx].end_offset = adr;
 			}
 			cur_dbg_func_idx = -1;
+		} else if (obc == "DBGSTAB") {
+			// Format: "<text>",<type>,<other>,<desc>,<value>
+			const std::string raw = akt_line->para.std_str();
+			std::size_t q1 = raw.find('"');
+			if (q1 != std::string::npos) {
+				std::string text;
+				std::size_t i = q1 + 1;
+				for (; i < raw.size(); ++i) {
+					if (raw[i] == '\\' && i + 1 < raw.size()) {
+						char nxt = raw[++i];
+						if (nxt == '\\' || nxt == '"') text.push_back(nxt);
+						else text.push_back(nxt);
+					} else if (raw[i] == '"') {
+						++i;
+						break;
+					} else {
+						text.push_back(raw[i]);
+					}
+				}
+				if (i < raw.size() && raw[i] == ',') ++i;
+				std::size_t c1 = raw.find(',', i);
+				std::size_t c2 = (c1 != std::string::npos) ? raw.find(',', c1 + 1) : std::string::npos;
+				std::size_t c3 = (c2 != std::string::npos) ? raw.find(',', c2 + 1) : std::string::npos;
+				if (c1 != std::string::npos && c2 != std::string::npos && c3 != std::string::npos) {
+					DebugStabEntry st;
+					st.text  = Str(text);
+					st.type  = static_cast<uint8_t>(std::strtoul(raw.substr(i, c1 - i).c_str(), nullptr, 0));
+					st.other = static_cast<uint8_t>(std::strtoul(raw.substr(c1 + 1, c2 - c1 - 1).c_str(), nullptr, 0));
+					st.desc  = static_cast<uint16_t>(std::strtoul(raw.substr(c2 + 1, c3 - c2 - 1).c_str(), nullptr, 0));
+					std::string val_s = raw.substr(c3 + 1);
+					while (!val_s.empty() && (val_s.front() == ' ' || val_s.front() == '\t')) val_s.erase(val_s.begin());
+					while (!val_s.empty() && (val_s.back() == ' ' || val_s.back() == '\t')) val_s.pop_back();
+					if (!val_s.empty() && (val_s[0] == '-' || (val_s[0] >= '0' && val_s[0] <= '9'))) {
+						st.value = std::strtoll(val_s.c_str(), nullptr, 0);
+						st.is_addr = false;
+					} else if (!val_s.empty()) {
+						auto it = l_arr.find(Str(val_s));
+						if (it != l_arr.end() && it->second.resolved && !it->second.external && !it->second.numerical) {
+							st.value = static_cast<int64_t>(it->second.ivalue);
+							st.is_addr = true;
+						}
+					}
+					if (st.type != 100) { // Skip N_SO directory/file stabs (already in debug_files)
+						obj.debug_stabs.push_back(std::move(st));
+					}
+				}
+			}
 		} else {
 			norm_err("internal error with opcode '"+obc+"', please report this bug.");
 		}	
@@ -2979,16 +3026,20 @@ int read_file(Str f_name) {
 			std::size_t p = 0;
 			while (p < raw.size() && (raw[p] == ' ' || raw[p] == '\t')) ++p;
 			if (p < raw.size() && raw[p] == '.') {
-				if (raw.compare(p, 7, ".stabs ") == 0 || raw.compare(p, 7, ".stabs\t") == 0 ||
-				    raw.compare(p, 7, ".stabn ") == 0 || raw.compare(p, 7, ".stabn\t") == 0 ||
-				    raw.compare(p, 7, ".stabd ") == 0 || raw.compare(p, 7, ".stabd\t") == 0) {
+				if (raw.compare(p, 7, ".stabs ") == 0 || raw.compare(p, 7, ".stabs\t") == 0) {
 					// Capture N_SO compilation directory if present: .stabs "<dir>",100,0,0,@Ltext0
 					if (raw.find(",100,0,0,") != std::string::npos && cur_dbg_comp_dir.empty()) {
 						std::string dir = unescape_c_quoted(raw.substr(p));
 						if (!dir.empty() && (dir.back() == '/' || dir.back() == '\\')) {
 							cur_dbg_comp_dir = dir;
 						}
+					} else {
+						src.emplace_back("", "DBGSTAB", "", Str(raw.substr(p + 7)));
 					}
+					continue;
+				}
+				if (raw.compare(p, 7, ".stabn ") == 0 || raw.compare(p, 7, ".stabn\t") == 0 ||
+				    raw.compare(p, 7, ".stabd ") == 0 || raw.compare(p, 7, ".stabd\t") == 0) {
 					continue;
 				}
 				if (raw.compare(p, 6, ".file ") == 0 || raw.compare(p, 6, ".file\t") == 0) {

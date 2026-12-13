@@ -11,8 +11,9 @@
 
 class SourceLine;
 
-constexpr uint32_t CLLD_OBJECT_MAGIC = 0x434C4C44u; // "CLLD"
-constexpr uint32_t CLLD_DEBUG_MAGIC  = 0x44424731u; // "DBG1"
+constexpr uint32_t CLLD_OBJECT_MAGIC   = 0x434C4C44u; // "CLLD"
+constexpr uint32_t CLLD_DEBUG_MAGIC    = 0x44424731u; // "DBG1"
+constexpr uint32_t CLLD_DEBUG_MAGIC_V2 = 0x44424732u; // "DBG2" (+ STABS)
 
 struct DebugLineEntry {
     uint32_t offset = 0;   // nibble offset within object body
@@ -28,6 +29,15 @@ struct DebugFuncEntry {
     uint32_t file_idx = 0;
     uint32_t start_line = 0;
     bool is_leaf = false;
+};
+
+struct DebugStabEntry {
+    Str text;
+    uint8_t type = 0;
+    uint8_t other = 0;
+    uint16_t desc = 0;
+    int64_t value = 0;
+    bool is_addr = false;
 };
 
 class Symbol {
@@ -97,6 +107,7 @@ public:
     std::vector<Str> debug_files;
     std::vector<DebugLineEntry> debug_lines;
     std::vector<DebugFuncEntry> debug_funcs;
+    std::vector<DebugStabEntry> debug_stabs;
 
     bool shared = false;
     bool used = false;

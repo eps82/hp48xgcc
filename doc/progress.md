@@ -13,6 +13,7 @@ Tracking progress against the roadmap in [`doc/feasibility.md`](feasibility.md).
 | **Phase 4** | Target runtime libraries, clean `libgcc1` & automated Saturn emulator tests | **Complete** | All 8 HP48 target deliverables (`GCCLDD`, `crt0.o`, `libgcc`, `libc`, `libcore`, `libgraph`, `libm`, `libmalloc`) built via CMake; pure-Saturn `libgcc1` (no `HXSDIV`), true `ashr`, completed `saturn.c` float stubs, fixed 4-bit-unit string builtins, and 7-suite Saturn CPU emulator test suite passing `4/4` on `x64` & `x86`. |
 | **Phase 5** | HP49G target support (`rom_hp49.h`, `GCCLDD49`, `"HPHP49-C"`, `libgraph`) | **Complete** | `-mhp48`/`-mhp49` driver/backend/linker flags; `rom_hp49.h` & `GCCLDD49` verified against `kasm/kasm/share/entry49.a`; HP49G `libgraph`, portable `libm_hp49.c`, dual HP48/HP49G library builds, `frame_pointer_used_between_p` `JUMP_INSN` bugfix, and `5/5` CTests passing (including 34 HP49G FP/libm + LCD emulator checks). |
 | **Phase 6** | Linux verification, install/packaging & documentation | **Complete** | Verified in WSL2 Ubuntu (`x86_64`, **GCC 15.2.0** & **Clang 21.1.8**) with `5/5` CTests passing; fixed `LP64` `uint64_t` overload ambiguity and glibc `sys_nerr` removal; verified **14/14** SHA-256 bit-for-bit parity between Windows `x64` and Linux `x86_64`; added relocatable `cmake --install` rules and `README.md`. |
+| **IDE A–C** | VS Code IDE & C source-level debugging (`ostrich48`) | **Complete** | **Milestone A** (`xgcc` build/load/eval, auto `GCCLDD[49]` + `.sl` install, IntelliSense/snippets/diagnostics), **Milestone B / Tier 1** (`cc1 -g` `.file`/`.loc`/`.func` + `class` `DBG1`/`DBG2` + `clld --debug-map <.dbg.json>`, dynamic `GCCLDD` `code_base` hook, `R1`/`D1` unwinding, recursion-safe C stepping), and **Milestone C / Tier 2** (STABS type/var pipeline, `C Locals`/`C Globals` scopes, structs/arrays/pointers, 16-nibble Saturn BCD float decoding); verified on real HP49G ROM (`6/6` CTests). |
 
 ---
 
@@ -116,6 +117,20 @@ Tracking progress against the roadmap in [`doc/feasibility.md`](feasibility.md).
 - Fixed 3 latent upstream compiler bugs uncovered during optimization benchmarking (`sub{hi,si,di,ti}3` erroneous `%` commutative constraint, signed `<= 0` zero-value corruption when live, and `R1` `STACK_POINTER_REGNUM` missing from `FIXED_REGISTERS`), with regression coverage added to `tests/emu/test_emu_c_runtime.py`.
 - Achieved **−5.5% to −44.6%** execution-step reductions, **−15.9% to −27.1%** binary-size reductions across control-flow benchmarks, **−27.3%** size reduction on `libc.sl`, and **−9.4%** (−1,083 B) on `hp49/libm.sl`.
 - Verified `5/5` CTest suites passing on `win-ninja-x64`, `win-ninja-x86`, `linux-gcc-x64`, and `linux-clang-x64`, with 12/12 SHA-256 bit-for-bit parity across all 64-bit host builds.
+
+## VS Code IDE & C Debugging Integration Log (`ostrich48` Milestones A, B & C)
+- **Milestone A (Compiler, Build & Emulator Deploy):**
+  - Integrated `hp48xgcc` into `ostrich48` via `ExternalProject_Add` (`OSTRICH48_BUILD_HP48XGCC=ON`), installing the relocatable toolchain (`bin/xgcc`, `bin/include/`, `bin/lib/{hp48,hp49}/`, `download/{hp48,hp49}/`) into `build/<preset>/hp48xgcc/`.
+  - Added `vscode-extension/xgccProvider.js` with auto-discovery, `#include`-based library auto-linking (`-lcore`, `-lgraph`, `-lm`, `-lmalloc`), `// @hp48xgcc:` flag directives, live `xgcc -fsyntax-only` diagnostics on save, hover/autocomplete for `<hp48/*.h>`, C snippets, `xgcc` VS Code Task Provider + `hp48xgcc` Problem Matcher, `Configure C/C++ IntelliSense`, and automatic `GCCLDD[49]` + `.sl` installation into `{ HOME }`.
+- **Milestone B (Tier 1 — C Breakpoints, Line Stepping & Call-Stack Unwinding):**
+  - **`cc1` (`src/gcc/config/saturn/local-hp48.h`, `saturn.c`, `specs`):** Enabled `DBX_DEBUGGING_INFO` hooks so `-g` emits `.file`, `.loc`, `.func <name>,<frame_size>,<is_leaf>`, `.endfunc`, and `.stabs` while forwarding `-g` to `clld` (non-`-g` builds remain byte-identical).
+  - **`class` & `ObjectFile` (`src/binutils/class/class.cpp`, `src/binutils/common/object.{hpp,cpp}`):** Parsed `.file`/`.loc`/`.func`/`.endfunc` and appended an optional backward-compatible `DBG1`/`DBG2` debug trailer to `.o` files.
+  - **`clld` (`src/binutils/clld/clld.cpp`):** Added `-g` and `--debug-map <file.dbg.json>` emitting base-relative functions, line ranges, and symbols into `.dbg.json`.
+  - **`emu48_core` & `ostrich48-server`:** Added dynamic `GCCLDD`/`GCCLDD49` `code_base` entry hook (`PC=(A)` with `A == R3`), `R1 + (frame_size - 10)` canonical frame-pointer + `D1`/`RSTK` call-stack unwinding, and native-speed C `stepIn`, `next`, and recursion-safe `stepOut`.
+- **Milestone C (Tier 2 — STABS Variable Inspection & Saturn BCD Decoding):**
+  - Extended `class` (`DBGSTAB`), `ObjectFile` (`DBG2`), and `clld` (`version: 2` `.dbg.json`) to capture and relocate `.stabs` records (including resolving `N_GSYM` globals against exported `_<name>` symbols).
+  - Added zero-dependency C11 STABS type/variable inspector (`server/stabs.{h,c}`) wired into DAP `scopes` / `variables` (`C Locals` per selected Call Stack frame + `C Globals`), supporting primitives, pointers (with `char *` string preview), arrays, structs/unions, bitfields, and 16-nibble Saturn BCD `float`/`double` decoding.
+  - Verified end-to-end on real HP49G ROM via `tests/test_xgcc_e2e.py` (`6/6` CTests passing).
 
 
 

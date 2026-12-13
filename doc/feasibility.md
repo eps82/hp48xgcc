@@ -436,7 +436,7 @@ Supporting arbitrary C expressions in VS Code's Watch / Debug Console (e.g., `no
 
 ### 5.4 Recommended Phasing from the IDE Side
 
-1. **Milestone A**: Integrate `xgcc` build tasks, problem matcher, and emulator launch (`-mhp48`/`-mhp49`).
-2. **Milestone B (Tier 1)**: Add `-g` (`.file`/`.loc`/`.func`) + `clld --debug-map <.dbg.json>` in `hp48xgcc`, wire the `GCCLDD` runtime `base_addr` hook in the IDE emulator, and enable C breakpoints, line stepping, and `D1` call-stack unwinding.
-3. **Milestone C (Tier 2)**: Upgrade `-g` to emit STABS (`DBX_DEBUGGING_INFO`) through `class`/`clld` into `.dbg.json`, and add a TypeScript STABS parser + Saturn nibble/BCD formatter for the DAP **Variables** view.
+1. **Milestone A (Complete):** Integrate `xgcc` build tasks, problem matcher, and emulator launch (`-mhp48`/`-mhp49`) with automatic `GCCLDD[49]` + `.sl` runtime installation.
+2. **Milestone B / Tier 1 (Complete):** Add `-g` (`.file`/`.loc`/`.func`) + `clld --debug-map <.dbg.json>` in `hp48xgcc`, wire the `GCCLDD` runtime `base_addr` hook in `ostrich48-server`, and enable C breakpoints, native-speed line stepping (`stepIn`/`next`/recursion-safe `stepOut`), and `R1`/`D1`/`RSTK` call-stack unwinding.
+3. **Milestone C / Tier 2 (Complete):** Capture and relocate STABS (`DBX_DEBUGGING_INFO`) through `class` (`DBG2`) → `clld` → `.dbg.json`, and inspect `C Locals` (per stack frame) and `C Globals` (primitives, pointers, arrays, structs/unions, and 16-nibble Saturn BCD floats) directly in the DAP **Variables** view (`server/stabs.c`).
 

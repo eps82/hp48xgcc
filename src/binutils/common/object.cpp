@@ -81,10 +81,11 @@ hp48::BinaryWriter &operator<<(hp48::BinaryWriter &out, const ObjectFile &of) {
     out.write_bool(of.shared);
     out << of.body;
 
-    // Append optional DBG1 trailer only when debug info is present (preserves
+    // Append optional DBG2 trailer only when debug info is present (preserves
     // bit-for-bit parity for non-debug .o / .slo files).
-    if (!of.debug_files.empty() || !of.debug_lines.empty() || !of.debug_funcs.empty()) {
-        out.write_u32(CLLD_DEBUG_MAGIC);
+    if (!of.debug_files.empty() || !of.debug_lines.empty() ||
+        !of.debug_funcs.empty() || !of.debug_stabs.empty()) {
+        out.write_u32(CLLD_DEBUG_MAGIC_V2);
         out.write_u32(static_cast<uint32_t>(of.debug_files.size()));
         for (const auto &f : of.debug_files) {
             out << f;
@@ -105,6 +106,15 @@ hp48::BinaryWriter &operator<<(hp48::BinaryWriter &out, const ObjectFile &of) {
             out.write_u32(df.start_line);
             out.write_bool(df.is_leaf);
         }
+        out.write_u32(static_cast<uint32_t>(of.debug_stabs.size()));
+        for (const auto &st : of.debug_stabs) {
+            out << st.text;
+            out.write_u8(st.type);
+            out.write_u8(st.other);
+            out.write_u32(static_cast<uint32_t>(st.desc));
+            out.write_u64(static_cast<uint64_t>(st.value));
+            out.write_bool(st.is_addr);
+        }
     }
     return out;
 }
@@ -118,6 +128,7 @@ hp48::BinaryReader &operator>>(hp48::BinaryReader &in, ObjectFile &of) {
     of.debug_files.clear();
     of.debug_lines.clear();
     of.debug_funcs.clear();
+    of.debug_stabs.clear();
 
     uint32_t magic = 0;
     if (!in.read_u32(magic) || magic != CLLD_OBJECT_MAGIC) {
@@ -183,10 +194,11 @@ hp48::BinaryReader &operator>>(hp48::BinaryReader &in, ObjectFile &of) {
         return in;
     }
 
-    // Read optional DBG1 debug trailer if present
+    // Read optional DBG1 / DBG2 debug trailer if present
     if (in.has_more()) {
         uint32_t dbg_magic = 0;
-        if (in.read_u32(dbg_magic) && dbg_magic == CLLD_DEBUG_MAGIC) {
+        if (in.read_u32(dbg_magic) &&
+            (dbg_magic == CLLD_DEBUG_MAGIC || dbg_magic == CLLD_DEBUG_MAGIC_V2)) {
             uint32_t dcount = 0;
             if (!in.read_u32(dcount)) {
                 set_error("BIstream >> ObjectFile ", "invalid debug file count");
@@ -234,6 +246,31 @@ hp48::BinaryReader &operator>>(hp48::BinaryReader &in, ObjectFile &of) {
                     return in;
                 }
                 of.debug_funcs.push_back(std::move(df));
+            }
+            if (dbg_magic == CLLD_DEBUG_MAGIC_V2) {
+                if (!in.read_u32(dcount)) {
+                    set_error("BIstream >> ObjectFile ", "invalid debug stab count");
+                    return in;
+                }
+                of.debug_stabs.reserve(dcount);
+                for (uint32_t i = 0; i < dcount; ++i) {
+                    DebugStabEntry st;
+                    uint32_t desc32 = 0;
+                    uint64_t val64 = 0;
+                    in >> st.text;
+                    if (in.fail() ||
+                        !in.read_u8(st.type) ||
+                        !in.read_u8(st.other) ||
+                        !in.read_u32(desc32) ||
+                        !in.read_u64(val64) ||
+                        !in.read_bool(st.is_addr)) {
+                        set_error("BIstream >> ObjectFile ", "invalid debug stab entry");
+                        return in;
+                    }
+                    st.desc = static_cast<uint16_t>(desc32);
+                    st.value = static_cast<int64_t>(val64);
+                    of.debug_stabs.push_back(std::move(st));
+                }
             }
         }
     }

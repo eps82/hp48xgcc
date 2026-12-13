@@ -48,7 +48,7 @@ bool write_debug_map(const std::string &path,
     });
 
     out << "{\n";
-    out << "  \"version\": 1,\n";
+    out << "  \"version\": 2,\n";
     out << "  \"format\": \"hp48xgcc-debug-map\",\n";
     out << "  \"target\": \"" << (hp49_target ? "hp49" : "hp48") << "\",\n";
     out << "  \"codeSize\": " << code_size << ",\n";
@@ -108,6 +108,34 @@ bool write_debug_map(const std::string &path,
             << ", \"offset\": " << kv.second.ivalue << "}";
     }
     if (!first_sym) out << "\n";
+    out << "  ],\n";
+
+    out << "  \"stabs\": [\n";
+    for (std::size_t i = 0; i < resobj.debug_stabs.size(); ++i) {
+        const auto &st = resobj.debug_stabs[i];
+        int64_t val = st.value;
+        bool is_addr = st.is_addr;
+        // Resolve N_GSYM (32) global variables against exported _<name> symbols
+        if (st.type == 32 && !is_addr) {
+            std::string s = st.text.std_str();
+            std::size_t colon = s.find(':');
+            if (colon != std::string::npos && colon > 0) {
+                Str sym_key("_" + s.substr(0, colon));
+                auto it = resobj.exports.find(sym_key);
+                if (it != resobj.exports.end() && !it->second.numerical && !it->second.isfloat) {
+                    val = static_cast<int64_t>(it->second.ivalue);
+                    is_addr = true;
+                }
+            }
+        }
+        out << "    {\"s\": \"" << json_escape(st.text.std_str()) << "\""
+            << ", \"t\": " << static_cast<unsigned>(st.type)
+            << ", \"d\": " << static_cast<unsigned>(st.desc)
+            << ", \"v\": " << val
+            << ", \"a\": " << (is_addr ? "true" : "false") << "}";
+        if (i + 1 < resobj.debug_stabs.size()) out << ",";
+        out << "\n";
+    }
     out << "  ]\n";
     out << "}\n";
 
@@ -154,7 +182,8 @@ int link_obs(std::list<InternalObjectFile> &obs, ObjectFile &resobj) {
             }
 
             // Relocate optional debug metadata into resobj
-            if (!aktob.debug_files.empty() || !aktob.debug_lines.empty() || !aktob.debug_funcs.empty()) {
+            if (!aktob.debug_files.empty() || !aktob.debug_lines.empty() ||
+                !aktob.debug_funcs.empty() || !aktob.debug_stabs.empty()) {
                 std::vector<uint32_t> file_remap(aktob.debug_files.size(), 0);
                 for (std::size_t i = 0; i < aktob.debug_files.size(); ++i) {
                     uint32_t mapped = static_cast<uint32_t>(resobj.debug_files.size());
@@ -183,6 +212,12 @@ int link_obs(std::list<InternalObjectFile> &obs, ObjectFile &resobj) {
                         df.file_idx = file_remap[df.file_idx];
                     }
                     resobj.debug_funcs.push_back(std::move(df));
+                }
+                for (auto st : aktob.debug_stabs) {
+                    if (st.is_addr) {
+                        st.value += static_cast<int64_t>(aktoff);
+                    }
+                    resobj.debug_stabs.push_back(std::move(st));
                 }
             }
 
