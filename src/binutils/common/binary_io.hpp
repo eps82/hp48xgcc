@@ -41,6 +41,7 @@ public:
 
     bool fail() const { return in_.fail() || failed_; }
     void set_fail() { failed_ = true; }
+    bool has_more() { return !fail() && in_.peek() != std::char_traits<char>::eof(); }
 
 private:
     std::istream &in_;

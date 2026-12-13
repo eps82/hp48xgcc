@@ -618,9 +618,18 @@ extern  char *saturn_c_version;
 {"d0", "d1", "a", "b", "c", "d", "r0", "r1", "r2", "r3", "r4", \
  "rstk", "stk[1]", "stk[2]", "stk[3]", "stk[4]", "stk[5]" }
 
-/* This is BSD, so it wants DBX format.  */
+/* Enable DBX debugging hooks so -g emits .file / .loc / .func directives. */
 
-/* #define DBX_DEBUGGING_INFO */
+#define DBX_DEBUGGING_INFO
+
+#define DBX_OUTPUT_MAIN_SOURCE_FILENAME(FILE, NAME) \
+  ASM_OUTPUT_SOURCE_FILENAME (FILE, NAME)
+
+#define DBX_OUTPUT_SOURCE_FILENAME(FILE, NAME) \
+  ASM_OUTPUT_SOURCE_FILENAME (FILE, NAME)
+
+#define ASM_OUTPUT_SOURCE_LINE(FILE, LINE) \
+  fprintf ((FILE), "\t.loc\t%d\n", (LINE))
 
 /* How to renumber registers for dbx and gdb.
    Vax needs no change in the numeration.  */

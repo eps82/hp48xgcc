@@ -6,14 +6,113 @@
 #include "binary_io.hpp"
 #include "compat_error.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <list>
 #include <string>
+#include <vector>
 
 namespace {
+
+std::string json_escape(const std::string &s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (unsigned char ch : s) {
+        if (ch == '"') out += "\\\"";
+        else if (ch == '\\') out += "\\\\";
+        else if (ch == '\n') out += "\\n";
+        else if (ch == '\r') out += "\\r";
+        else if (ch == '\t') out += "\\t";
+        else if (ch >= 0x20) out.push_back(static_cast<char>(ch));
+    }
+    return out;
+}
+
+bool write_debug_map(const std::string &path,
+                     const ObjectFile &resobj,
+                     uint32_t code_size,
+                     bool hp49_target) {
+    std::ofstream out(path, std::ios::out | std::ios::trunc);
+    if (out.fail()) {
+        std::cerr << "ERROR: unable to open debug map '" << path << "' for writing\n";
+        return false;
+    }
+
+    // Sort lines by nibble offset
+    std::vector<DebugLineEntry> lines = resobj.debug_lines;
+    std::sort(lines.begin(), lines.end(), [](const DebugLineEntry &a, const DebugLineEntry &b) {
+        return a.offset < b.offset;
+    });
+
+    out << "{\n";
+    out << "  \"version\": 1,\n";
+    out << "  \"format\": \"hp48xgcc-debug-map\",\n";
+    out << "  \"target\": \"" << (hp49_target ? "hp49" : "hp48") << "\",\n";
+    out << "  \"codeSize\": " << code_size << ",\n";
+
+    out << "  \"files\": [";
+    for (std::size_t i = 0; i < resobj.debug_files.size(); ++i) {
+        if (i > 0) out << ", ";
+        out << "\"" << json_escape(resobj.debug_files[i].std_str()) << "\"";
+    }
+    out << "],\n";
+
+    out << "  \"functions\": [\n";
+    for (std::size_t i = 0; i < resobj.debug_funcs.size(); ++i) {
+        const auto &fn = resobj.debug_funcs[i];
+        out << "    {\"name\": \"" << json_escape(fn.name.std_str()) << "\""
+            << ", \"file\": " << fn.file_idx
+            << ", \"line\": " << fn.start_line
+            << ", \"start\": " << fn.start_offset
+            << ", \"end\": " << fn.end_offset
+            << ", \"frameSize\": " << fn.frame_size
+            << ", \"leaf\": " << (fn.is_leaf ? "true" : "false") << "}";
+        if (i + 1 < resobj.debug_funcs.size()) out << ",";
+        out << "\n";
+    }
+    out << "  ],\n";
+
+    out << "  \"lines\": [\n";
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        uint32_t start = lines[i].offset;
+        uint32_t end = (i + 1 < lines.size()) ? lines[i + 1].offset : code_size;
+        // Clamp end to the enclosing function's end_offset if applicable
+        for (const auto &fn : resobj.debug_funcs) {
+            if (start >= fn.start_offset && start < fn.end_offset) {
+                if (end > fn.end_offset) {
+                    end = fn.end_offset;
+                }
+                break;
+            }
+        }
+        if (end < start) end = start;
+        out << "    {\"file\": " << lines[i].file_idx
+            << ", \"line\": " << lines[i].line
+            << ", \"start\": " << start
+            << ", \"end\": " << end << "}";
+        if (i + 1 < lines.size()) out << ",";
+        out << "\n";
+    }
+    out << "  ],\n";
+
+    out << "  \"symbols\": [\n";
+    bool first_sym = true;
+    for (const auto &kv : resobj.exports) {
+        if (kv.second.numerical || kv.second.isfloat) continue;
+        if (!first_sym) out << ",\n";
+        first_sym = false;
+        out << "    {\"name\": \"" << json_escape(kv.first.std_str()) << "\""
+            << ", \"offset\": " << kv.second.ivalue << "}";
+    }
+    if (!first_sym) out << "\n";
+    out << "  ]\n";
+    out << "}\n";
+
+    return !out.fail();
+}
 
 int link_obs(std::list<InternalObjectFile> &obs, ObjectFile &resobj) {
     uint32_t aktoff = 0;
@@ -46,11 +145,44 @@ int link_obs(std::list<InternalObjectFile> &obs, ObjectFile &resobj) {
                 for (auto &akti : aktob.shimports) {
                     akti.offset += aktoff;
                 }
+            }
 
-                for (auto &kv : aktob.exports) {
-                    if (!kv.second.numerical) {
-                        kv.second.ivalue += aktoff;
+            for (auto &kv : aktob.exports) {
+                if (!kv.second.numerical) {
+                    kv.second.ivalue += aktoff;
+                }
+            }
+
+            // Relocate optional debug metadata into resobj
+            if (!aktob.debug_files.empty() || !aktob.debug_lines.empty() || !aktob.debug_funcs.empty()) {
+                std::vector<uint32_t> file_remap(aktob.debug_files.size(), 0);
+                for (std::size_t i = 0; i < aktob.debug_files.size(); ++i) {
+                    uint32_t mapped = static_cast<uint32_t>(resobj.debug_files.size());
+                    for (std::size_t j = 0; j < resobj.debug_files.size(); ++j) {
+                        if (resobj.debug_files[j] == aktob.debug_files[i]) {
+                            mapped = static_cast<uint32_t>(j);
+                            break;
+                        }
                     }
+                    if (mapped == resobj.debug_files.size()) {
+                        resobj.debug_files.push_back(aktob.debug_files[i]);
+                    }
+                    file_remap[i] = mapped;
+                }
+                for (auto dl : aktob.debug_lines) {
+                    dl.offset += aktoff;
+                    if (dl.file_idx < file_remap.size()) {
+                        dl.file_idx = file_remap[dl.file_idx];
+                    }
+                    resobj.debug_lines.push_back(dl);
+                }
+                for (auto df : aktob.debug_funcs) {
+                    df.start_offset += aktoff;
+                    df.end_offset += aktoff;
+                    if (df.file_idx < file_remap.size()) {
+                        df.file_idx = file_remap[df.file_idx];
+                    }
+                    resobj.debug_funcs.push_back(std::move(df));
                 }
             }
 
@@ -65,9 +197,9 @@ int link_obs(std::list<InternalObjectFile> &obs, ObjectFile &resobj) {
 
             if (shared) {
                 resobj.imports.splice(resobj.imports.end(), aktob.shimports);
-                for (const auto &kv : aktob.exports) {
-                    resobj.exports[kv.first] = kv.second;
-                }
+            }
+            for (const auto &kv : aktob.exports) {
+                resobj.exports[kv.first] = kv.second;
             }
         }
     }
@@ -132,8 +264,8 @@ int next_arg(int &argc, const char **&aktarg, Str &p) {
 }
 
 void print_syntax() {
-    std::cerr << "clld [-v] [-hp49] [-o <target-filename>] [-static <*.slo-file>]\n"
-                 "     [-shared] [-L<dir>] [-l<lib>] <object-file(s)>...\n";
+    std::cerr << "clld [-v] [-hp49] [-g] [--debug-map <file.dbg.json>] [-o <target-filename>]\n"
+                 "     [-static <*.slo-file>] [-shared] [-L<dir>] [-l<lib>] <object-file(s)>...\n";
 }
 
 } // namespace
@@ -146,6 +278,8 @@ bool shared = false;
 int main(int argc, const char **argv) {
     Str dst_name = "a.out";
     bool hp49_target = false;
+    bool emit_debug_map = false;
+    Str debug_map_path;
     std::list<Str> lib_path;
     std::list<InternalObjectFile> obs;
 
@@ -207,6 +341,13 @@ int main(int argc, const char **argv) {
                 hp49_target = true;
             } else if (arg == "-hp48" || arg == "--hp48") {
                 hp49_target = false;
+            } else if (arg == "-g") {
+                emit_debug_map = true;
+            } else if (arg == "--debug-map") {
+                emit_debug_map = true;
+                if (next_arg(argc, aktarg, debug_map_path)) {
+                    return 20;
+                }
             } else if (arg == "-static") {
                 Str on;
                 if (next_arg(argc, aktarg, on)) {
@@ -259,6 +400,28 @@ int main(int argc, const char **argv) {
     if (link_obs(obs, resobj)) {
         disp_error();
         return 20;
+    }
+
+    const uint32_t linked_code_size = resobj.body.length();
+    if (!shared && emit_debug_map) {
+        std::string map_out = debug_map_path.std_str();
+        if (map_out.empty()) {
+            std::filesystem::path p(dst_name.std_str());
+            if (p.extension() == ".hp" || p.extension() == ".HP") {
+                p.replace_extension(".dbg.json");
+                map_out = p.string();
+            } else {
+                map_out = dst_name.std_str() + ".dbg.json";
+            }
+        }
+        if (!write_debug_map(map_out, resobj, linked_code_size, hp49_target)) {
+            return 20;
+        }
+        if (verbose) {
+            std::cerr << "wrote debug map '" << map_out << "' ("
+                      << resobj.debug_funcs.size() << " funcs, "
+                      << resobj.debug_lines.size() << " lines)\n";
+        }
     }
 
     if (shared) {

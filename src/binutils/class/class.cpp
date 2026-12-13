@@ -32,6 +32,43 @@ using std::ofstream;
 extern const char * version_tag;
 
 ObjectFile obj;
+
+// Debug metadata state populated during pass 2
+static uint32_t cur_dbg_file_idx = 0;
+static uint32_t cur_dbg_line = 0;
+static int cur_dbg_func_idx = -1;
+static std::string cur_dbg_comp_dir;
+
+static uint32_t add_or_find_dbg_file(const std::string &path) {
+	Str s(path);
+	for (uint32_t i = 0; i < static_cast<uint32_t>(obj.debug_files.size()); ++i) {
+		if (obj.debug_files[i] == s) {
+			return i;
+		}
+	}
+	obj.debug_files.push_back(std::move(s));
+	return static_cast<uint32_t>(obj.debug_files.size() - 1);
+}
+
+static std::string unescape_c_quoted(const std::string &s) {
+	std::size_t q1 = s.find('"');
+	if (q1 == std::string::npos) return "";
+	std::string out;
+	for (std::size_t i = q1 + 1; i < s.size(); ++i) {
+		if (s[i] == '\\' && i + 1 < s.size()) {
+			char nxt = s[++i];
+			if (nxt == '\\' || nxt == '"') out.push_back(nxt);
+			else if (nxt == 'n') out.push_back('\n');
+			else if (nxt == 't') out.push_back('\t');
+			else out.push_back(nxt);
+		} else if (s[i] == '"') {
+			break;
+		} else {
+			out.push_back(s[i]);
+		}
+	}
+	return out;
+}
 std::map<Str, Symbol> l_arr;
 std::list<SourceLine> src;
 std::list<SourceLine>::iterator akt_line_it;
@@ -2388,6 +2425,9 @@ NibStr & line_nibs(void) {
 			norm_err("XREF pseudo-op ignored due to '-exe' switch");
 			cod = true;
 		} 
+	} else if ( obc == "DBGFILE" || obc == "DBGLOC" || obc == "DBGFUNC" || obc == "DBGENDFUNC" ) {
+		// Zero-length debug metadata directives; recorded in pass 2 at exact adr
+		cod = false;
 	} else {
 		norm_err("unknown opcode '"+obc +"'");
 		cod = true;
@@ -2772,6 +2812,55 @@ void line_nibs2(void) {
 				p.external = true;
 				p.numerical = false;
 			}
+		} else if (obc == "DBGFILE") {
+			std::string fpath = akt_line->para.std_str();
+			if (!fpath.empty()) {
+				std::filesystem::path fp(fpath);
+				if (fp.is_relative() && !cur_dbg_comp_dir.empty()) {
+					fp = std::filesystem::path(cur_dbg_comp_dir) / fp;
+				}
+				cur_dbg_file_idx = add_or_find_dbg_file(fp.lexically_normal().string());
+			}
+		} else if (obc == "DBGLOC") {
+			uint32_t ln = static_cast<uint32_t>(std::strtoul(akt_line->para.c_str(), nullptr, 10));
+			if (ln > 0) {
+				cur_dbg_line = ln;
+				if (obj.debug_files.empty()) {
+					cur_dbg_file_idx = add_or_find_dbg_file(src_name.std_str());
+				}
+				if (!obj.debug_lines.empty() && obj.debug_lines.back().offset == adr) {
+					obj.debug_lines.back().file_idx = cur_dbg_file_idx;
+					obj.debug_lines.back().line = ln;
+				} else if (obj.debug_lines.empty() ||
+				           obj.debug_lines.back().file_idx != cur_dbg_file_idx ||
+				           obj.debug_lines.back().line != ln) {
+					obj.debug_lines.push_back(DebugLineEntry{ adr, cur_dbg_file_idx, ln });
+				}
+			}
+		} else if (obc == "DBGFUNC") {
+			// Format: name,frame_size,is_leaf
+			std::string raw = akt_line->para.std_str();
+			std::size_t c1 = raw.find(',');
+			std::size_t c2 = (c1 != std::string::npos) ? raw.find(',', c1 + 1) : std::string::npos;
+			DebugFuncEntry df;
+			df.name = Str(c1 != std::string::npos ? raw.substr(0, c1) : raw);
+			df.start_offset = adr;
+			df.end_offset = adr;
+			df.frame_size = (c1 != std::string::npos)
+				? static_cast<uint32_t>(std::strtoul(raw.substr(c1 + 1).c_str(), nullptr, 10))
+				: 0u;
+			df.is_leaf = (c2 != std::string::npos)
+				? (std::strtoul(raw.substr(c2 + 1).c_str(), nullptr, 10) != 0)
+				: false;
+			df.file_idx = cur_dbg_file_idx;
+			df.start_line = cur_dbg_line;
+			obj.debug_funcs.push_back(std::move(df));
+			cur_dbg_func_idx = static_cast<int>(obj.debug_funcs.size()) - 1;
+		} else if (obc == "DBGENDFUNC") {
+			if (cur_dbg_func_idx >= 0 && cur_dbg_func_idx < static_cast<int>(obj.debug_funcs.size())) {
+				obj.debug_funcs[cur_dbg_func_idx].end_offset = adr;
+			}
+			cur_dbg_func_idx = -1;
 		} else {
 			norm_err("internal error with opcode '"+obc+"', please report this bug.");
 		}	
@@ -2884,6 +2973,53 @@ int read_file(Str f_name) {
 			a = Str(lbuf);
 		}
 		
+		// Intercept GCC debug pseudo-directives (.stabs/.stabn/.stabd/.file/.loc/.func/.endfunc)
+		{
+			const std::string raw = a.std_str();
+			std::size_t p = 0;
+			while (p < raw.size() && (raw[p] == ' ' || raw[p] == '\t')) ++p;
+			if (p < raw.size() && raw[p] == '.') {
+				if (raw.compare(p, 7, ".stabs ") == 0 || raw.compare(p, 7, ".stabs\t") == 0 ||
+				    raw.compare(p, 7, ".stabn ") == 0 || raw.compare(p, 7, ".stabn\t") == 0 ||
+				    raw.compare(p, 7, ".stabd ") == 0 || raw.compare(p, 7, ".stabd\t") == 0) {
+					// Capture N_SO compilation directory if present: .stabs "<dir>",100,0,0,@Ltext0
+					if (raw.find(",100,0,0,") != std::string::npos && cur_dbg_comp_dir.empty()) {
+						std::string dir = unescape_c_quoted(raw.substr(p));
+						if (!dir.empty() && (dir.back() == '/' || dir.back() == '\\')) {
+							cur_dbg_comp_dir = dir;
+						}
+					}
+					continue;
+				}
+				if (raw.compare(p, 6, ".file ") == 0 || raw.compare(p, 6, ".file\t") == 0) {
+					std::string fname = unescape_c_quoted(raw.substr(p + 6));
+					if (!fname.empty()) {
+						src.emplace_back("", "DBGFILE", "", Str(fname));
+					}
+					continue;
+				}
+				if (raw.compare(p, 5, ".loc ") == 0 || raw.compare(p, 5, ".loc\t") == 0) {
+					std::string rest = raw.substr(p + 5);
+					std::size_t s = 0;
+					while (s < rest.size() && (rest[s] == ' ' || rest[s] == '\t')) ++s;
+					src.emplace_back("", "DBGLOC", "", Str(rest.substr(s)));
+					continue;
+				}
+				if (raw.compare(p, 6, ".func ") == 0 || raw.compare(p, 6, ".func\t") == 0) {
+					std::string rest = raw.substr(p + 6);
+					std::size_t s = 0;
+					while (s < rest.size() && (rest[s] == ' ' || rest[s] == '\t')) ++s;
+					src.emplace_back("", "DBGFUNC", "", Str(rest.substr(s)));
+					continue;
+				}
+				if (raw.compare(p, 8, ".endfunc") == 0 &&
+				    (p + 8 == raw.size() || raw[p + 8] == ' ' || raw[p + 8] == '\t' || raw[p + 8] == ';')) {
+					src.emplace_back("", "DBGENDFUNC", "", "0");
+					continue;
+				}
+			}
+		}
+
 		src_label.clear();
 		{
 			char i = a.chr(0);

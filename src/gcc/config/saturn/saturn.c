@@ -1442,9 +1442,19 @@ function_prologue(file, local_storage_size)
     saturn_omitted_prologue = saturn_can_omit_prologue (local_storage_size);
     if (saturn_omitted_prologue) {
 	fputs (" (leaf: no prologue)\n", file);
+    } else {
+	fputs ("\n", file);
+    }
+    if (write_symbols != NO_DEBUG && current_function_name != NULL) {
+	fprintf (file, "\t.func\t_%s,%d,%d\n",
+		 current_function_name,
+		 local_storage_size + 10,
+		 saturn_omitted_prologue ? 1 : 0);
+    }
+    if (saturn_omitted_prologue) {
 	return;
     }
-    fprintf (file, "\n\tmove.a #%d,d0\n", local_storage_size + 10);
+    fprintf (file, "\tmove.a #%d,d0\n", local_storage_size + 10);
     fputs ("\tjsr ___prologue\n", file);
 }
 
@@ -1457,6 +1467,8 @@ function_epilogue(file, local_storage_size)
 	fputs ("\trtn\n", file);
     else
 	fputs ("\tjmp ___epilogue\n", file);
+    if (write_symbols != NO_DEBUG)
+	fputs ("\t.endfunc\n", file);
 }
 
 

@@ -80,6 +80,32 @@ hp48::BinaryWriter &operator<<(hp48::BinaryWriter &out, const ObjectFile &of) {
 
     out.write_bool(of.shared);
     out << of.body;
+
+    // Append optional DBG1 trailer only when debug info is present (preserves
+    // bit-for-bit parity for non-debug .o / .slo files).
+    if (!of.debug_files.empty() || !of.debug_lines.empty() || !of.debug_funcs.empty()) {
+        out.write_u32(CLLD_DEBUG_MAGIC);
+        out.write_u32(static_cast<uint32_t>(of.debug_files.size()));
+        for (const auto &f : of.debug_files) {
+            out << f;
+        }
+        out.write_u32(static_cast<uint32_t>(of.debug_lines.size()));
+        for (const auto &dl : of.debug_lines) {
+            out.write_u32(dl.offset);
+            out.write_u32(dl.file_idx);
+            out.write_u32(dl.line);
+        }
+        out.write_u32(static_cast<uint32_t>(of.debug_funcs.size()));
+        for (const auto &df : of.debug_funcs) {
+            out << df.name;
+            out.write_u32(df.start_offset);
+            out.write_u32(df.end_offset);
+            out.write_u32(df.frame_size);
+            out.write_u32(df.file_idx);
+            out.write_u32(df.start_line);
+            out.write_bool(df.is_leaf);
+        }
+    }
     return out;
 }
 
@@ -89,6 +115,9 @@ hp48::BinaryReader &operator>>(hp48::BinaryReader &in, ObjectFile &of) {
     of.imports.clear();
     of.exports.clear();
     of.body.clear();
+    of.debug_files.clear();
+    of.debug_lines.clear();
+    of.debug_funcs.clear();
 
     uint32_t magic = 0;
     if (!in.read_u32(magic) || magic != CLLD_OBJECT_MAGIC) {
@@ -152,6 +181,61 @@ hp48::BinaryReader &operator>>(hp48::BinaryReader &in, ObjectFile &of) {
     if (in.fail() || of.body.fail) {
         set_error("BIstream >> ObjectFile ", "invalid body data in stream");
         return in;
+    }
+
+    // Read optional DBG1 debug trailer if present
+    if (in.has_more()) {
+        uint32_t dbg_magic = 0;
+        if (in.read_u32(dbg_magic) && dbg_magic == CLLD_DEBUG_MAGIC) {
+            uint32_t dcount = 0;
+            if (!in.read_u32(dcount)) {
+                set_error("BIstream >> ObjectFile ", "invalid debug file count");
+                return in;
+            }
+            of.debug_files.reserve(dcount);
+            for (uint32_t i = 0; i < dcount; ++i) {
+                Str fname;
+                in >> fname;
+                if (in.fail()) {
+                    set_error("BIstream >> ObjectFile ", "invalid debug file entry");
+                    return in;
+                }
+                of.debug_files.push_back(std::move(fname));
+            }
+            if (!in.read_u32(dcount)) {
+                set_error("BIstream >> ObjectFile ", "invalid debug line count");
+                return in;
+            }
+            of.debug_lines.reserve(dcount);
+            for (uint32_t i = 0; i < dcount; ++i) {
+                DebugLineEntry dl;
+                if (!in.read_u32(dl.offset) || !in.read_u32(dl.file_idx) || !in.read_u32(dl.line)) {
+                    set_error("BIstream >> ObjectFile ", "invalid debug line entry");
+                    return in;
+                }
+                of.debug_lines.push_back(dl);
+            }
+            if (!in.read_u32(dcount)) {
+                set_error("BIstream >> ObjectFile ", "invalid debug func count");
+                return in;
+            }
+            of.debug_funcs.reserve(dcount);
+            for (uint32_t i = 0; i < dcount; ++i) {
+                DebugFuncEntry df;
+                in >> df.name;
+                if (in.fail() ||
+                    !in.read_u32(df.start_offset) ||
+                    !in.read_u32(df.end_offset) ||
+                    !in.read_u32(df.frame_size) ||
+                    !in.read_u32(df.file_idx) ||
+                    !in.read_u32(df.start_line) ||
+                    !in.read_bool(df.is_leaf)) {
+                    set_error("BIstream >> ObjectFile ", "invalid debug func entry");
+                    return in;
+                }
+                of.debug_funcs.push_back(std::move(df));
+            }
+        }
     }
 
     of.fail = false;

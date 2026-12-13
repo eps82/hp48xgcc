@@ -7,10 +7,28 @@
 #include <cstdint>
 #include <list>
 #include <map>
+#include <vector>
 
 class SourceLine;
 
 constexpr uint32_t CLLD_OBJECT_MAGIC = 0x434C4C44u; // "CLLD"
+constexpr uint32_t CLLD_DEBUG_MAGIC  = 0x44424731u; // "DBG1"
+
+struct DebugLineEntry {
+    uint32_t offset = 0;   // nibble offset within object body
+    uint32_t file_idx = 0; // index into ObjectFile::debug_files
+    uint32_t line = 0;     // 1-based source line number
+};
+
+struct DebugFuncEntry {
+    Str name;
+    uint32_t start_offset = 0;
+    uint32_t end_offset = 0;
+    uint32_t frame_size = 0;
+    uint32_t file_idx = 0;
+    uint32_t start_line = 0;
+    bool is_leaf = false;
+};
 
 class Symbol {
 public:
@@ -74,6 +92,11 @@ public:
     std::map<Str, Symbol> exports;
 
     NibStr body;
+
+    // Optional debug metadata (only serialized when non-empty; backward compatible)
+    std::vector<Str> debug_files;
+    std::vector<DebugLineEntry> debug_lines;
+    std::vector<DebugFuncEntry> debug_funcs;
 
     bool shared = false;
     bool used = false;
