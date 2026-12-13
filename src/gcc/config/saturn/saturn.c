@@ -948,9 +948,10 @@ frame_pointer_used_between_p (insn, stop)
 	return 1;
     }
     while ( (insn = NEXT_INSN(insn)) && insn != stop) {
-	if (GET_CODE (insn) == CALL_INSN)
-	    return 1;
-	if (GET_CODE (insn) == CODE_LABEL)
+	if (GET_CODE (insn) == CALL_INSN
+	    || GET_CODE (insn) == JUMP_INSN
+	    || GET_CODE (insn) == BARRIER
+	    || GET_CODE (insn) == CODE_LABEL)
 	    return 1;
     }
     return 0;

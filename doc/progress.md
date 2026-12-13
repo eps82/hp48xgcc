@@ -11,7 +11,7 @@ Tracking progress against the roadmap in [`doc/feasibility.md`](feasibility.md).
 | **Phase 2** | Bring up GCC 2.7.2 + fixed `config-saturn` via CMake (Win32 MSVC & Linux `x86_64`) | **Complete** | Full CMake overlay (`src/gcc/`) builds all 14 generators, `cpp`, `cc1`, and `xgcc` (with auto-prefix discovery); 14 C samples, BCD FP folding, and full C-to-HP48 binary link (`hello`) passing in CTest. |
 | **Phase 3** | Native 64-bit Windows (`x64` MSVC `LLP64`) hardening for GCC core | **Complete** | `obstack.h` `PTR_INT_TYPE=ptrdiff_t`, 64-bit `HOST_WIDE_INT` fixes (`%W1`, `strtoll`, `CONST_INT` TImode), `/we4311 /we4312 /we4302` zero errors, 13/15 byte-identical `.s` parity with `x86` (`hello.c` strictly smaller via inline 64-bit immediate). |
 | **Phase 4** | Target runtime libraries, clean `libgcc1` & automated Saturn emulator tests | **Complete** | All 8 HP48 target deliverables (`GCCLDD`, `crt0.o`, `libgcc`, `libc`, `libcore`, `libgraph`, `libm`, `libmalloc`) built via CMake; pure-Saturn `libgcc1` (no `HXSDIV`), true `ashr`, completed `saturn.c` float stubs, fixed 4-bit-unit string builtins, and 7-suite Saturn CPU emulator test suite passing `4/4` on `x64` & `x86`. |
-| **Phase 5** | HP49G target support (`rom_hp49.h`, `GCCLDD49`, `"HPHP49-C"`, `libgraph`) | Pending | Verified against `kasm/kasm/share/entry49.a`. |
+| **Phase 5** | HP49G target support (`rom_hp49.h`, `GCCLDD49`, `"HPHP49-C"`, `libgraph`) | **Complete** | `-mhp48`/`-mhp49` driver/backend/linker flags; `rom_hp49.h` & `GCCLDD49` verified against `kasm/kasm/share/entry49.a`; HP49G `libgraph`, portable `libm_hp49.c`, dual HP48/HP49G library builds, `frame_pointer_used_between_p` `JUMP_INSN` bugfix, and `5/5` CTests passing (including 34 HP49G FP/libm + LCD emulator checks). |
 | **Phase 6** | Linux verification, CI & polish | Pending | GitHub Actions matrix (MSVC `x64` + Ubuntu `x86_64`). |
 
 ---
@@ -78,6 +78,24 @@ Tracking progress against the roadmap in [`doc/feasibility.md`](feasibility.md).
   - Fixed `DImode` unsigned high-bit `dcr.8` emission in `saturn.c:saturn_output_addr_const` and two opcode decoding bugs (`CRnEX` and `rSRB.F`) in `src/binutils/objdump/disasm.c`.
 - Built self-contained nibble-accurate Saturn CPU emulator + `clld`/`GCCLDD` binary loader (`tests/emu/saturn_emu.py`) and 7-suite C runtime execution test (`tests/emu/test_emu_c_runtime.py`, CTest `emu_c_runtime_e2e`) verifying recursion, 8/16/32/64-bit arithmetic, signed/unsigned `/` and `%`, constant & variable shifts, extensions, relocations, `libc`, `libmalloc`, and host float folding.
 - Enabled `HP48XGCC_BUILD_TARGET_LIBS=ON` by default in `CMakeLists.txt` and `CMakePresets.json`; verified `4/4` CTest suites passing on both `win-ninja-x64` and `win-ninja-x86`.
+
+## Phase 5 Log
+- Added first-class HP49G target selection (`-mhp48` default / `-mhp49`) across the entire toolchain:
+  - `src/gcc/config/saturn/local-hp48.h`: Added `TARGET_HP49` (`-mhp49` / `-mhp48`) to `TARGET_SWITCHES`.
+  - `src/gcc/specs`: Defined `__HP49__` + `__HP49G__` under `-mhp49` (vs `__HP48__` by default) and forwarded `-hp49` to `clld`.
+  - `src/gcc/overrides/gcc.c`: Automatically prepends `<bin>/lib/hp49/` vs `<bin>/lib/hp48/` to `startfile_prefixes` based on `-mhp49`/`-mhp48`, enabling zero-flag HP49G builds (`xgcc -mhp49 -O2 hello.c -lcore -o hello49`).
+  - `src/binutils/clld/clld.cpp`: Emits `"HPHP49-C"` binary headers and `DOIDNT "GCCLDD49"` dynamic linker invocations under `-hp49`.
+- Created verified calculator ROM headers and HP49G dynamic linker from `kasm/kasm/share/entry49.a` and `kasm/doc/hp49g_hp48gii_listing.txt`:
+  - `src/target/lib-source/include/rom_hp48.h`, `rom_hp49.h`, and `rom.h` dispatcher (`CK1NOLASTWD=26297`, `CKandDISPATCH1=26328`, `GPErrjmpC=266DB`, `setmemerr=04FB6`, `d0_row1=2677C`, `DispOn=2679F`, `LINECOUNTg=8069A`, `SPLITA=31131`, `SPLITAC=31187`, `TST15=3125D`, `ADDF=315BB`, `MULTF=316FD`, `DIVF=31756`, `SQRTF=317EE`).
+  - `src/target/lib-source/gccldd/GCCLDD49.s` assembled into `download/hp49/GCCLDD49`.
+- Added HP49G display & math library support:
+  - `src/target/lib-source/libgraph/{detect.S, lcd.S}`: Added `#ifdef __HP49__` paths using HP49G `LINECOUNTg` (`0x8069A`), `d0_row1` (`0x2677C`), and `DispOn` (`0x2679F`) instead of HP48-only `0x00029`/`INITDISP`.
+  - `src/target/lib-source/libm/libm_hp49.c`: Implemented all 20 transcendental and rounding math functions portably on top of supported HP49G ML arithmetic (`ADDF`/`MULTF`/`DIVF`/`SQRTF`), eliminating all unsupported bank-0 HP48 math jump-table addresses.
+  - Updated `src/target/CMakeLists.txt` to build and stage complete dual target suites (`lib/hp48/` + `download/hp48/` and `lib/hp49/` + `download/hp49/`).
+- Fixed a 31-year-old frame-pointer corruption bug in `src/gcc/config/saturn/saturn.c:frame_pointer_used_between_p` (uncovered by Saturn emulator execution of `exp()`): added `JUMP_INSN` and `BARRIER` checks so `optimize_adjacent_addition()` never merges `D1` frame-pointer adjustments across branches.
+- Extended `tests/emu/saturn_emu.py` with 15-digit decimal ML floating-point (`SPLITA`, `SPLITAC`, `ADDF`, `MULTF`, `DIVF`, `SQRTF`, `TST15`) and HP49G display (`d0_row1`, `DispOn`) ROM traps, and added `tests/emu/test_hp49_target.py` (CTest `hp49_target_e2e`).
+- Verified `5/5` CTest suites passing on both `win-ninja-x64` and `win-ninja-x86`.
+
 
 
 

@@ -2413,7 +2413,20 @@ process_command (argc, argv)
 
   if (gcc_exec_prefix)
     {
+      int use_hp49 = 0;
+      int ai;
+      for (ai = 1; ai < argc; ai++)
+	{
+	  if (strcmp (argv[ai], "-mhp49") == 0)
+	    use_hp49 = 1;
+	  else if (strcmp (argv[ai], "-mhp48") == 0)
+	    use_hp49 = 0;
+	}
       add_prefix (&exec_prefixes, gcc_exec_prefix, 0, 0, NULL_PTR);
+      add_prefix (&startfile_prefixes,
+		  concat (gcc_exec_prefix,
+			  use_hp49 ? "lib/hp49/" : "lib/hp48/"),
+		  0, 0, NULL_PTR);
       add_prefix (&startfile_prefixes, gcc_exec_prefix, 0, 0, NULL_PTR);
       add_prefix (&include_prefixes, concat (gcc_exec_prefix, "include"),
 		  0, 0, NULL_PTR);

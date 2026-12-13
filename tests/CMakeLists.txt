@@ -44,7 +44,15 @@ if(HP48XGCC_BUILD_GCC AND HP48XGCC_BUILD_BINUTILS AND Python3_FOUND)
       COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/emu/test_emu_c_runtime.py"
         --xgcc-exe "$<TARGET_FILE:xgcc>"
-        --shlib-dir "$<TARGET_FILE_DIR:xgcc>"
+        --shlib-dir "$<TARGET_FILE_DIR:xgcc>/lib/hp48"
+    )
+    add_test(NAME hp49_target_e2e
+      COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/emu/test_hp49_target.py"
+        --xgcc-exe "$<TARGET_FILE:xgcc>"
+        --lib-hp49-dir "$<TARGET_FILE_DIR:xgcc>/lib/hp49"
+        --dl-hp49-dir "${CMAKE_BINARY_DIR}/download/hp49"
+        --orig-src "${HP48XGCC_ORIG_SOURCE_DIR}"
     )
   endif()
 endif()

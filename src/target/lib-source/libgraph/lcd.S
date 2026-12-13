@@ -46,6 +46,12 @@ _initscr
 	move.1	#8,a.p
 	move.1	a,(d0)		; set display on, and bit offset to zero
 	move.2	#$bf,a
+#ifdef __HP49__
+	move.5	#$8069a,d1	; HP49G LINECOUNTg ghost byte in RAM
+	move.b	(d1),c		; read HP49G system linecount
+	bbs	#7,c,.t0	; preserve DA19 bit if set
+	move.b	#$3f,a
+#else
 	move.ao	#___gx,d1
 	move.b	(d1),c
 	beq.b	c,0,.t0		; no GX, use default linecount
@@ -59,6 +65,7 @@ _initscr
 	move.b	(d1),c		; read linecount
 	bbs	#7,c,.t0	; is DA19 set?
 	move.b	#$3f,a		; - no, so do not set it.
+#endif
 .t0
 	move.2	#$28,d0
 	move.b	a,(d0)		; set line count to 64
@@ -70,7 +77,22 @@ _initscr
 _exitscr
 	exg.a	c,d1
 	push			; save frame-pointer
+#ifdef __HP49__
+	jsr	d0_row1		; A.A = D0 = HP49G system display grob
+	move.1	#0,p
+	move.5	#$00120,d0
+	move.a	a,(d0)		; restore display DMA base
+	clr.a	a
+	move.2	#$25,d0
+	move.x	a,(d0)		; restore line offset = 0
+	move.5	#$8069a,d1	; HP49G LINECOUNTg ghost byte
+	move.b	(d1),a
+	move.2	#$28,d0
+	move.b	a,(d0)		; restore system line count
+	jsr	DispOn
+#else
 	jsr	INITDISP
+#endif
 	pop
 	move.a	c,d1		; restore frame-pointer
 	move.1	#7,p

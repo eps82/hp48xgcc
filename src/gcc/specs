@@ -1,5 +1,5 @@
 *cpp:
-%{v}
+%{v} %{mhp49:-D__HP49__ -D__HP49G__} %{!mhp49:-D__HP48__}
 
 *cc1:
 %{!fbuiltin:-fno-builtin}
@@ -11,6 +11,7 @@
 %{!fsyntax-only: \
  %{!c:%{!M:%{!MM:%{!E:%{!S:ld %l %X %{o*} %{A} %{d} %{e*} %{m} %{N} %{n} \
 			%{v} %{r} %{s} %{t} %{u*} %{x} %{z} %{Z} \
+			%{mhp49:-hp49} \
 			%{!nostdlib:%D} \
 			%{!A:%{!nostartfiles:%{!nostdlib:%S}}} \
 			%{static:} %{shared:-shared}\

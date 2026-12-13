@@ -374,11 +374,18 @@ int main(int argc, const char **argv) {
                   resobj.body;
 
     if (!shared) {
-        // Append call to global name "GCCLDD" (DOIDNT = 0x02e48)
-        resobj.body += NibStr(0x02e48u, 5) +
-                       NibStr(0x06u, 2) +
-                       NibStr(0x4c434347u, 8) +
-                       NibStr(0x4444u, 4);
+        // Append call to global name "GCCLDD" (HP48) or "GCCLDD49" (HP49G) (DOIDNT = 0x02e48)
+        if (hp49_target) {
+            resobj.body += NibStr(0x02e48u, 5) +
+                           NibStr(0x08u, 2) +
+                           NibStr(0x4c434347u, 8) +
+                           NibStr(0x39344444u, 8);
+        } else {
+            resobj.body += NibStr(0x02e48u, 5) +
+                           NibStr(0x06u, 2) +
+                           NibStr(0x4c434347u, 8) +
+                           NibStr(0x4444u, 4);
+        }
     }
 
     // Prepend shared library names (reverse order for RPL stack)

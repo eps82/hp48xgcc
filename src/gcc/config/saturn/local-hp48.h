@@ -30,9 +30,11 @@ the Free Software Foundation, 675 Mass Ave, Cambridge, MA 02139, USA.  */
 extern int target_flags;
 
 #define TARGET_REGPARM			(target_flags & 8)
+#define TARGET_HP49			(target_flags & 16)
 
 #define TARGET_SWITCHES						\
 {   {"reg-parms", 8},		 {"stack-parms", -8},		\
+    {"hp49", 16},		 {"hp48", -16},			\
     { "", 8} } 
 
 extern  char	*saturn_add_unroll;

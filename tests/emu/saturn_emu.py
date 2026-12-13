@@ -10,19 +10,98 @@ and executes the program to completion.
 
 from __future__ import annotations
 
+from decimal import Decimal, localcontext
 from pathlib import Path
 from typing import Optional
 
 MASK64 = (1 << 64) - 1
 MASK20 = (1 << 20) - 1
 
-# Standard HP48 ROM entry points referenced by crt0.S / lib0.S / libcore
-ROM_PUSHhxsLoop = 0x0596D
-ROM_save_regs   = 0x0679B
+# Standard HP48 & HP49G ROM entry points referenced by runtime libraries
+ROM_PUSHhxsLoop  = 0x0596D
+ROM_save_regs    = 0x0679B
 ROM_restore_regs = 0x067D2
-ROM_CREATETEMP  = 0x06AD8
-ROM_setmemerr   = 0x04FBB
-ROM_Errjmp      = 0x05023
+ROM_CREATETEMP   = 0x06AD8
+ROM_setmemerr_48 = 0x04FBB
+ROM_setmemerr_49 = 0x04FB6
+ROM_Errjmp       = 0x05023
+
+# Display ROM entries (HP48 & HP49G)
+ROM_INITDISP_48  = 0x01C7F
+ROM_d0_row1_49   = 0x2677C
+ROM_DispOn_49    = 0x2679F
+
+# ML Floating-point ROM entries (HP48 & HP49G)
+ROM_SPLITA_SET   = {0x2BC4A, 0x31131}
+ROM_SPLITAC_SET  = {0x2BCA0, 0x31187}
+ROM_TST15_SET    = {0x2BD76, 0x3125D}
+ROM_ADDF_SET     = {0x2B7DC, 0x315BB}
+ROM_MULTF_SET    = {0x2B91E, 0x316FD}
+ROM_DIVF_SET     = {0x2B977, 0x31756}
+ROM_SQRTF_SET    = {0x2B9F3, 0x317EE}
+
+
+def _bcd12_to_ext(reg: int) -> tuple[int, int]:
+    """HP SPLITA: convert 12-digit real in reg -> 15-digit extended real (exp_sign, mant15)."""
+    sign = 9 if ((reg >> 60) & 0xF) >= 8 else 0
+    mant12 = (reg >> 12) & ((1 << 48) - 1)
+    if mant12 == 0:
+        return (sign << 60), 0
+    e3 = ((reg >> 8) & 0xF) * 100 + ((reg >> 4) & 0xF) * 10 + (reg & 0xF)
+    exp = e3 if e3 < 500 else (e3 - 1000)
+    e5 = exp if exp >= 0 else (100000 + exp)
+    a_val = sign << 60
+    for i in range(5):
+        a_val |= (e5 % 10) << (i * 4)
+        e5 //= 10
+    b_val = mant12 << 12  # 12 digits in nibbles 14..3, 3 zero guard digits in 2..0
+    return a_val, b_val
+
+
+def _ext_to_decimal(a_reg: int, b_reg: int) -> Decimal:
+    """Decode HP 15-digit extended real (A, B) into Python Decimal."""
+    sign = -1 if ((a_reg >> 60) & 0xF) >= 8 else 1
+    digits = []
+    for i in range(14, -1, -1):
+        d = (b_reg >> (i * 4)) & 0xF
+        digits.append(str(min(d, 9)))
+    if all(ch == "0" for ch in digits):
+        return Decimal(0)
+    e5 = 0
+    for i in range(4, -1, -1):
+        e5 = e5 * 10 + ((a_reg >> (i * 4)) & 0xF)
+    exp = e5 if e5 < 50000 else (e5 - 100000)
+    s = ("-" if sign < 0 else "") + digits[0] + "." + "".join(digits[1:]) + f"E{exp}"
+    return Decimal(s)
+
+
+def _decimal_to_ext(val: Decimal) -> tuple[int, int]:
+    """Encode Python Decimal into HP 15-digit extended real (A, B)."""
+    if val == 0:
+        return 0, 0
+    with localcontext() as ctx:
+        ctx.prec = 15
+        val = +val
+        sign = 9 if val.is_signed() else 0
+        t = val.as_tuple()
+        digs = list(t.digits)
+        while len(digs) < 15:
+            digs.append(0)
+        digs = digs[:15]
+        exp = t.exponent + len(t.digits) - 1
+        if exp > 49999:
+            exp = 49999
+        elif exp < -49999:
+            return 0, 0
+        e5 = exp if exp >= 0 else (100000 + exp)
+        a_val = sign << 60
+        for i in range(5):
+            a_val |= (e5 % 10) << (i * 4)
+            e5 //= 10
+        b_val = 0
+        for i, d in enumerate(digs):
+            b_val |= (d & 0xF) << ((14 - i) * 4)
+        return a_val, b_val
 
 # Field selector index (0..7 for B-table / 0..15 for A-table) -> (lo, hi) nibbles
 def _field_range(f: int, p: int) -> tuple[int, int]:
@@ -214,8 +293,90 @@ class SaturnCPU:
             self.exit_code = _get_field(self.regs[0], 0, self.p)
             self.halted = True
             return True
-        if pc in (ROM_setmemerr, ROM_Errjmp):
-            raise RuntimeError(f"HP48 ROM error trap at PC=0x{pc:05X}")
+        if pc in (ROM_setmemerr_48, ROM_setmemerr_49, ROM_Errjmp):
+            raise RuntimeError(f"HP48/HP49G ROM error trap at PC=0x{pc:05X}")
+        # Display ROM entries
+        if pc == ROM_INITDISP_48 or pc == ROM_DispOn_49:
+            self.pc = self.pop_rstk()
+            return True
+        if pc == ROM_d0_row1_49:
+            # Return mock HP49G system display grob address in D0 and A.A
+            self.d[0] = 0x80000
+            self.regs[0] = _set_field(self.regs[0], 0, 4, 0x80000)
+            self.pc = self.pop_rstk()
+            return True
+        # Floating-point ML ROM entries (HP48 & HP49G)
+        if pc in ROM_SPLITA_SET:
+            self.dec = True
+            self.regs[0], self.regs[1] = _bcd12_to_ext(self.regs[0])
+            self.pc = self.pop_rstk()
+            return True
+        if pc in ROM_SPLITAC_SET:
+            self.dec = True
+            self.regs[0], self.regs[1] = _bcd12_to_ext(self.regs[0])
+            self.regs[2], self.regs[3] = _bcd12_to_ext(self.regs[2])
+            self.pc = self.pop_rstk()
+            return True
+        if pc in ROM_ADDF_SET:
+            with localcontext() as ctx:
+                ctx.prec = 15
+                x = _ext_to_decimal(self.regs[0], self.regs[1])
+                y = _ext_to_decimal(self.regs[2], self.regs[3])
+                self.regs[0], self.regs[1] = _decimal_to_ext(x + y)
+            self.hst &= ~0x3
+            self.pc = self.pop_rstk()
+            return True
+        if pc in ROM_MULTF_SET:
+            with localcontext() as ctx:
+                ctx.prec = 15
+                x = _ext_to_decimal(self.regs[0], self.regs[1])
+                y = _ext_to_decimal(self.regs[2], self.regs[3])
+                self.regs[0], self.regs[1] = _decimal_to_ext(x * y)
+            self.hst &= ~0x3
+            self.pc = self.pop_rstk()
+            return True
+        if pc in ROM_DIVF_SET:
+            x = _ext_to_decimal(self.regs[0], self.regs[1])
+            y = _ext_to_decimal(self.regs[2], self.regs[3])
+            if y == 0:
+                self.hst |= 0x1  # XM = 1 (Infinite / Undefined)
+                self.p = 3 if x != 0 else 0
+            else:
+                with localcontext() as ctx:
+                    ctx.prec = 15
+                    self.regs[0], self.regs[1] = _decimal_to_ext(x / y)
+                self.hst &= ~0x3
+            self.pc = self.pop_rstk()
+            return True
+        if pc in ROM_SQRTF_SET:
+            with localcontext() as ctx:
+                ctx.prec = 15
+                x = _ext_to_decimal(self.regs[0], self.regs[1])
+                self.regs[0], self.regs[1] = _decimal_to_ext(x.sqrt() if x >= 0 else Decimal(0))
+            self.hst &= ~0x3
+            self.pc = self.pop_rstk()
+            return True
+        if pc in ROM_TST15_SET:
+            x = _ext_to_decimal(self.regs[0], self.regs[1])
+            y = _ext_to_decimal(self.regs[2], self.regs[3])
+            p = self.p
+            if p == 1:
+                cond = x < y
+            elif p == 2:
+                cond = x == y
+            elif p == 3:
+                cond = x <= y
+            elif p == 4:
+                cond = x > y
+            elif p == 6:
+                cond = x >= y
+            elif p == 13:
+                cond = x != y
+            else:
+                raise RuntimeError(f"Unsupported TST15 predicate P={p}")
+            self.carry = 1 if cond else 0
+            self.pc = self.pop_rstk()
+            return True
         return False
 
     def step(self) -> None:

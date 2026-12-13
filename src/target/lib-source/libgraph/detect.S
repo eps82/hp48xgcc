@@ -15,6 +15,13 @@ Library General Public License for more details. */
 	xdef	___gx
 
 __detect
+#ifdef __HP49__
+	move.ao	#___gx,d0
+	clr.b	c
+	inc.b	c		; HP49G: always GX-compatible 64-line LCD
+	move.b	c,(d0)
+	rtn
+#else
 	move.a	#$00029,d0
 	move.b	(d0),a
 	move.ao	#___gx,d0
@@ -24,6 +31,7 @@ __detect
 .t0
 	move.b	c,(d0)
 	rtn
+#endif
 
 ___gx
 	dcr.2	0
