@@ -53,7 +53,334 @@ the Free Software Foundation, 675 Mass Ave, Cambridge, MA 02139, USA.  */
 
 	int parm_alloc_order[N_REG_PARMS] = PARM_ALLOC_ORDER;
 
-	rtx cmp_op0 = 0, cmp_op1 = 0;
+	rtx cmp_op0 = 0, cmp_op1 = 0, cmp_insn = 0;
+
+extern int simplejump_p ();
+extern int *insn_addresses;
+extern int asm_noperands ();
+char *mode_fieldspec ();
+
+/* Compute conservative upper-bound length in Saturn nibbles for INSN.
+   Guaranteed >= actual emitted nibbles so shorten_branches() distances
+   never underestimate true branch offsets.  */
+int
+saturn_insn_length (insn, default_len)
+     rtx insn;
+     int default_len;
+{
+    enum rtx_code code;
+    rtx pat;
+
+    if (!insn)
+	return 0;
+    code = GET_CODE (insn);
+    if (code == NOTE || code == BARRIER || code == CODE_LABEL)
+	return 0;
+
+    pat = PATTERN (insn);
+    if (GET_CODE (pat) == ADDR_VEC || GET_CODE (pat) == ADDR_DIFF_VEC)
+	return default_len;
+    if (GET_CODE (pat) == USE || GET_CODE (pat) == CLOBBER)
+	return 0;
+    if (GET_CODE (pat) == ASM_INPUT) {
+	const char *s = XSTR (pat, 0);
+	int count = 1;
+	while (s && *s) {
+	    if (*s == '\n' || *s == ';')
+		count++;
+	    s++;
+	}
+	return count * 26;
+    }
+    if (asm_noperands (pat) >= 0)
+	return default_len * 2; /* default_len = asm_insn_count * 16 -> 32 nibs/insn */
+
+    if (code == CALL_INSN)
+	return 12;
+
+    if (code == JUMP_INSN) {
+	if (simplejump_p (insn))
+	    return 8;
+	if (GET_CODE (pat) == SET
+	    && SET_DEST (pat) == pc_rtx
+	    && GET_CODE (SET_SRC (pat)) == IF_THEN_ELSE) {
+	    enum rtx_code ccode = GET_CODE (XEXP (SET_SRC (pat), 0));
+	    rtx prev = prev_nonnote_insn (insn);
+
+	    if (prev && GET_CODE (prev) == INSN
+		&& GET_CODE (PATTERN (prev)) == PARALLEL)
+		return 10; /* float compare branch */
+
+	    if (ccode == EQ || ccode == NE
+		|| ccode == GEU || ccode == GTU
+		|| ccode == LEU || ccode == LTU) {
+		if (prev && GET_CODE (prev) == INSN
+		    && GET_CODE (PATTERN (prev)) == SET
+		    && SET_DEST (PATTERN (prev)) == cc0_rtx) {
+		    rtx csrc = SET_SRC (PATTERN (prev));
+		    rtx op0 = (GET_CODE (csrc) == COMPARE) ? XEXP (csrc, 0) : csrc;
+		    if (mode_fieldspec (op0) != 0)
+			return 12;
+		}
+		return 18;
+	    }
+
+	    /* Signed compare branch */
+	    if (prev && GET_CODE (prev) == INSN
+		&& GET_CODE (PATTERN (prev)) == SET
+		&& SET_DEST (PATTERN (prev)) == cc0_rtx) {
+		rtx csrc = SET_SRC (PATTERN (prev));
+		if (GET_CODE (csrc) != COMPARE
+		    && REG_P (csrc)
+		    && (REGNO (csrc) == REG_A || REGNO (csrc) == REG_C)
+		    && GET_MODE_BITSIZE (GET_MODE (csrc)) <= 16)
+		    return 26;
+	    }
+	    return 56;
+	}
+	return 4; /* indirect_jump / tablejump */
+    }
+
+    if (code == INSN) {
+	if (GET_CODE (pat) == CONST_INT)
+	    return 0; /* nop */
+	if (GET_CODE (pat) == PARALLEL) {
+	    if (XVECLEN (pat, 0) > 0
+		&& GET_CODE (XVECEXP (pat, 0, 0)) == SET
+		&& SET_DEST (XVECEXP (pat, 0, 0)) == cc0_rtx)
+		return 8; /* cmpdf / cmptf */
+	    return 26;
+	}
+	if (GET_CODE (pat) == SET) {
+	    rtx dest = SET_DEST (pat);
+	    rtx src  = SET_SRC (pat);
+	    enum rtx_code scode = GET_CODE (src);
+	    enum machine_mode dmode = GET_MODE (dest);
+
+	    if (dest == cc0_rtx)
+		return 0; /* integer tst/cmp emits nothing */
+
+	    if (scode == ASHIFT || scode == LSHIFTRT || scode == ASHIFTRT) {
+		rtx cnt = XEXP (src, 1);
+		if (GET_CODE (cnt) == CONST_INT) {
+		    int n = (int) INTVAL (cnt);
+		    int shifts;
+		    if (n <= 0)
+			return 0;
+		    shifts = (n % 4) + (n / 4);
+		    if (scode == ASHIFTRT)
+			return 36 + 8 * shifts;
+		    return 6 + 4 * shifts;
+		}
+		return 8; /* libcall shift */
+	    }
+
+	    if (scode == PLUS && dmode == PDImode
+		&& GET_CODE (XEXP (src, 1)) == CONST_INT) {
+		int c = abs ((int) INTVAL (XEXP (src, 1)));
+		if (c == 0)
+		    return 0;
+		if (c <= 112)
+		    return ((c + 15) / 16) * 6;
+		return 28;
+	    }
+
+	    if (scode == PLUS || scode == MINUS)
+		return 6;
+
+	    if (scode == SIGN_EXTEND)
+		return (GET_MODE (XEXP (src, 0)) == PDImode) ? 4 : 10;
+
+	    if (scode == ZERO_EXTEND)
+		return 12;
+
+	    if (scode == NEG && dmode == DFmode)
+		return 8;
+
+	    if (CONSTANT_P (src)) {
+		if (src == const0_rtx
+		    && REG_P (dest)
+		    && REGNO (dest) >= REG_A && REGNO (dest) <= REG_D)
+		    return 4;
+		if (dmode == TImode || dmode == DFmode || dmode == TFmode)
+		    return 26;
+		if (dmode == DImode)
+		    return 18;
+		if (dmode == PDImode || dmode == SImode)
+		    return 14;
+		return 12;
+	    }
+
+	    if (dmode == QImode)
+		return 10;
+	    if (dmode == SImode && GET_CODE (dest) == MEM)
+		return 10;
+	    if (dmode == PDImode && REG_P (src) && REGNO (src) <= REG_D1)
+		return 8;
+	    if ((REG_P (dest) && REGNO (dest) >= REG_R0 && REGNO (dest) <= REG_R4)
+		|| (REG_P (src) && REGNO (src) >= REG_R0 && REGNO (src) <= REG_R4))
+		return 6;
+
+	    return 4;
+	}
+    }
+
+    return 26;
+}
+
+static int
+saturn_label_distance (insn, label)
+     rtx insn;
+     rtx label;
+{
+    if (!insn_addresses || !insn || !label)
+	return 100000;
+    if (GET_CODE (label) == LABEL_REF)
+	label = XEXP (label, 0);
+    if (GET_CODE (label) != CODE_LABEL)
+	return 100000;
+    return insn_addresses[INSN_UID (label)] - insn_addresses[INSN_UID (insn)];
+}
+
+static char *
+saturn_rel_jump_op (insn, label)
+     rtx insn;
+     rtx label;
+{
+    int dist = saturn_label_distance (insn, label);
+    if (dist >= -1900 && dist <= 1900)
+	return "bra.3";
+    if (dist >= -30000 && dist <= 30000)
+	return "bra.4";
+    return "jmp";
+}
+
+char *
+saturn_output_jump (insn, label)
+     rtx insn;
+     rtx label;
+{
+    static char buf[32];
+    sprintf (buf, "%s %%0", saturn_rel_jump_op (insn, label));
+    return buf;
+}
+
+/* Return 1 if hard register REG (at least GET_MODE_SIZE (GET_MODE (REG))
+   nibbles wide) is provably dead starting at START along straight-line
+   execution.  Conservative: returns 0 whenever uncertain.  */
+static int
+saturn_reg_dead_at (start, reg)
+     rtx start;
+     rtx reg;
+{
+    int regno = REGNO (reg);
+    int need_size = GET_MODE_SIZE (GET_MODE (reg));
+    int steps = 0;
+    rtx insn = start;
+
+    while (insn && steps < 12) {
+	enum rtx_code code = GET_CODE (insn);
+	if (code == NOTE || code == CODE_LABEL) {
+	    insn = NEXT_INSN (insn);
+	    continue;
+	}
+	if (code == BARRIER || code == CALL_INSN)
+	    return 0;
+	if (code == JUMP_INSN) {
+	    if (simplejump_p (insn) && JUMP_LABEL (insn) && steps < 6) {
+		insn = NEXT_INSN (JUMP_LABEL (insn));
+		steps++;
+		continue;
+	    }
+	    return 0;
+	}
+	if (code == INSN) {
+	    rtx pat = PATTERN (insn);
+	    if (GET_CODE (pat) == USE) {
+		if (reg_overlap_mentioned_p (reg, pat))
+		    return 0;
+		insn = NEXT_INSN (insn);
+		steps++;
+		continue;
+	    }
+	    if (GET_CODE (pat) == CLOBBER) {
+		rtx dest = XEXP (pat, 0);
+		if (GET_CODE (dest) == REG
+		    && REGNO (dest) == regno
+		    && GET_MODE_SIZE (GET_MODE (dest)) >= need_size)
+		    return 1;
+		insn = NEXT_INSN (insn);
+		steps++;
+		continue;
+	    }
+	    if (GET_CODE (pat) == SET) {
+		rtx dest = SET_DEST (pat);
+		rtx src  = SET_SRC (pat);
+		if (GET_CODE (src) == ASM_OPERANDS)
+		    return 0;
+		if (reg_overlap_mentioned_p (reg, src))
+		    return 0;
+		if (GET_CODE (dest) == REG) {
+		    if (REGNO (dest) == regno) {
+			if (GET_MODE_SIZE (GET_MODE (dest)) >= need_size)
+			    return 1;
+			return 0;
+		    }
+		    insn = NEXT_INSN (insn);
+		    steps++;
+		    continue;
+		}
+		if (reg_overlap_mentioned_p (reg, dest))
+		    return 0;
+		insn = NEXT_INSN (insn);
+		steps++;
+		continue;
+	    }
+	    return 0;
+	}
+	return 0;
+    }
+    /* Reached end of function: only FUNCTION_RETURN_REGNUM (C), D1, and R1
+       can be live at function exit.  */
+    if (insn == 0
+	&& regno != FUNCTION_RETURN_REGNUM
+	&& regno != FRAME_POINTER_REGNUM
+	&& regno != STACK_POINTER_REGNUM)
+	return 1;
+    return 0;
+}
+
+/* Output movpdi, omitting the restoring move.a after exg.a when the source
+   pointer register (D0) is dead.  */
+char *
+saturn_output_movpdi (insn, operands, which)
+     rtx insn;
+     rtx operands[2];
+     int which;
+{
+    switch (which) {
+    case 0:
+    case 1:
+    case 2:
+    case 3:
+	return "move.a %1,%0";
+    case 4:
+	return "move.a #%A1,%0";
+    case 5:
+	return "move.ao #%A1,%0";
+    case 6:
+	if (REG_P (operands[1])
+	    && REGNO (operands[1]) != FRAME_POINTER_REGNUM
+	    && (find_regno_note (insn, REG_DEAD, REGNO (operands[1])) != 0
+		|| saturn_reg_dead_at (NEXT_INSN (insn), operands[1])))
+	    return "exg.a %1,%0";
+	return "exg.a %1,%0\n\tmove.a %0,%1";
+    case 7:
+	return "move.1 #0,p\n\tmove.ao #%A1,%0\n\tmove.1 #7,p";
+    default:
+	abort ();
+    }
+}
 
 /* Exported functions */
 
@@ -95,6 +422,46 @@ immediate_nib_p1_operand (op, mode)
   return (GET_CODE (op) == CONST_INT
 	  && INTVAL (op) != 0
 	  && abs (INTVAL (op)) <= 16);
+}
+
+/* Return true if OP is a register or a Saturn add/sub immediate (-16..16, != 0). */
+int
+saturn_add_operand (op, mode)
+  rtx op;
+  enum machine_mode mode;
+{
+  if (register_operand (op, mode))
+    return 1;
+  if (GET_CODE (op) == CONST_INT)
+    {
+      HOST_WIDE_INT v = INTVAL (op);
+      return (v != 0 && v >= -16 && v <= 16);
+    }
+  return 0;
+}
+
+/* Format add/inc/dec/sub for register + (register or -16..16 immediate). */
+char *
+saturn_output_add (operands, fs)
+  rtx operands[3];
+  char *fs;
+{
+  static char buf[64];
+  if (GET_CODE (operands[2]) == CONST_INT)
+    {
+      HOST_WIDE_INT v = INTVAL (operands[2]);
+      if (v == 1)
+        sprintf (buf, "inc.%s %%0", fs);
+      else if (v == -1)
+        sprintf (buf, "dec.%s %%0", fs);
+      else if (v > 0)
+        sprintf (buf, "add.%s #%%2,%%0", fs);
+      else
+        sprintf (buf, "sub.%s #%%n2,%%0", fs);
+      return buf;
+    }
+  sprintf (buf, "add.%s %%2,%%0", fs);
+  return buf;
 }
 
 int
@@ -233,7 +600,8 @@ output_lib_cmp (insn, x, y)
 }
 
 char *
-cmp_jmp (op, label, reversed)
+cmp_jmp (insn, op, label, reversed)
+     rtx insn;
      rtx op;
      rtx label;
      int reversed;
@@ -242,20 +610,27 @@ cmp_jmp (op, label, reversed)
     enum cmp_type cmp_rev[]     = {  le,   ne,   lt,   ge,   eq,   gt  };
     static char *cmp_str[] 	= { "gt", "eq", "ge", "lt", "ne", "le" };
 
-    static char 		temp[256];
+    static char 		temp[384];
     enum rtx_code 		code 		= GET_CODE (op);
     enum machine_mode 		mode   		= GET_MODE (XEXP (op, 0));
     static int 			jid 		= 0;
     int 			type, is_signed;
+    int 			dist		= saturn_label_distance (insn, label);
+    int 			is_short	= (dist >= -100 && dist <= 115);
+    char 			*br_op		= saturn_rel_jump_op (insn, label);
     rtx 			x[3];
 
     *temp = '\0';
 
     if (GET_MODE_CLASS (GET_MODE (cmp_op0)) == MODE_FLOAT) {
 
-	sprintf (temp, "bc%s\t.J%d\n\tjmp %%0\n.J%d",
-		 reversed ? "s" : "c", jid, jid);
-	jid++;
+	if (is_short) {
+	    sprintf (temp, "bc%s %%0", reversed ? "c" : "s");
+	} else {
+	    sprintf (temp, "bc%s\t.J%d\n\t%s %%0\n.J%d",
+		     reversed ? "s" : "c", jid, br_op, jid);
+	    jid++;
+	}
 	goto done;
     }
 
@@ -278,84 +653,224 @@ cmp_jmp (op, label, reversed)
 	char *fs = mode_fieldspec (cmp_op0);
 
 	if (fs) {
-	    sprintf (temp, "b%s.%s %%1,%%2,.J%d\n\tjmp %%0\n.J%d",
-		     reversed ? cmp_str[type] : cmp_str[cmp_rev[type]],
-		     fs, jid, jid);
+	    if (is_short) {
+		sprintf (temp, "b%s.%s %%1,%%2,%%0",
+			 reversed ? cmp_str[cmp_rev[type]] : cmp_str[type],
+			 fs);
+	    } else {
+		sprintf (temp, "b%s.%s %%1,%%2,.J%d\n\t%s %%0\n.J%d",
+			 reversed ? cmp_str[type] : cmp_str[cmp_rev[type]],
+			 fs, jid, br_op, jid);
+		jid++;
+	    }
 	}
 	else {
 	    fs = reg_p_for_mode (cmp_op0);
 	    sprintf (temp, "move.1 #%s,p\n\t"
 			   "b%s.wp %%1,%%2,.J%d\n\t"
 			   "move.1 #7,p\n\t"
-			   "jmp %%0\n"
+			   "%s %%0\n"
 			   ".J%d\n\t"
 			   "move.1 #7,p",
 		     fs, reversed ? cmp_str[type] : cmp_str[cmp_rev[type]],
-		     jid, jid);
+		     jid, br_op, jid);
+	    jid++;
 	}
 
-	jid++;
 	goto done;
     }
     
     /* Signed comparison */
 
     if(!cmp_op1) {	/* against zero */
-
-	int msn = GET_MODE_SIZE (GET_MODE (cmp_op0)) - 1;
-	int lose = jid++;
-	int lose1 = jid++;
-	int win  = jid++;
-	int carry_wins;
-
-	static char *restore_clean = "\tlsr.p #1,%1";
-	static char *restore_full  = "\tnot.p %1\n\tlsr.p #1,%1\n\tnot.p %1";
-
-	if (msn != 7)
-	    sprintf(temp, "move.1 #%d,p\n\t", msn);
+	enum machine_mode op_mode = GET_MODE (cmp_op0);
+	int msn = GET_MODE_SIZE (op_mode) - 1;
+	int bitsize = GET_MODE_BITSIZE (op_mode);
 
 	if (reversed) {
 	    reversed = 0;
 	    type = cmp_rev[type];
 	}
 
-	if (type == gt || type == le) {
-	    sprintf(temp+strlen(temp),	"beq.wp %%1,0,.J%d\n\t",
-		    (type==le) ? win : lose1);
+	/* Opt #5: Use single-instruction ?ABIT/?CBIT (bbs/bbc) for 4/8/16-bit
+	   signed comparisons against zero when operand is in A or C.
+	   Non-destructive: no P change for lt/ge (or HI gt/le), no restore! */
+	if (bitsize <= 16
+	    && REG_P (cmp_op0)
+	    && (REGNO (cmp_op0) == REG_A || REGNO (cmp_op0) == REG_C)) {
+	    int sign_bit = bitsize - 1;
+	    char *fs = mode_fieldspec (cmp_op0);
+
+	    if (type == lt) {
+		if (is_short) {
+		    sprintf (temp, "bbs #%d,%%1,%%0", sign_bit);
+		} else {
+		    int lose = jid++;
+		    sprintf (temp, "bbc #%d,%%1,.J%d\n\t%s %%0\n.J%d",
+			     sign_bit, lose, br_op, lose);
+		}
+	    }
+	    else if (type == ge) {
+		if (is_short) {
+		    sprintf (temp, "bbc #%d,%%1,%%0", sign_bit);
+		} else {
+		    int lose = jid++;
+		    sprintf (temp, "bbs #%d,%%1,.J%d\n\t%s %%0\n.J%d",
+			     sign_bit, lose, br_op, lose);
+		}
+	    }
+	    else if (type == gt) {
+		int lose = jid++;
+		if (fs) {
+		    if (is_short) {
+			sprintf (temp, "beq.%s %%1,0,.J%d\n\t"
+				       "bbc #%d,%%1,%%0\n.J%d",
+				 fs, lose, sign_bit, lose);
+		    } else {
+			sprintf (temp, "beq.%s %%1,0,.J%d\n\t"
+				       "bbs #%d,%%1,.J%d\n\t"
+				       "%s %%0\n.J%d",
+				 fs, lose, sign_bit, lose, br_op, lose);
+		    }
+		} else {
+		    int lose1 = jid++;
+		    sprintf (temp, "bbs #%d,%%1,.J%d\n\t"
+				   "move.1 #%d,p\n\t"
+				   "beq.wp %%1,0,.J%d\n\t"
+				   "move.1 #7,p\n\t"
+				   "%s %%0\n"
+				   ".J%d\n\t"
+				   "move.1 #7,p\n"
+				   ".J%d",
+			     sign_bit, lose1, msn, lose, br_op, lose, lose1);
+		}
+	    }
+	    else { /* type == le */
+		if (fs && is_short) {
+		    sprintf (temp, "bbs #%d,%%1,%%0\n\tbeq.%s %%1,0,%%0",
+			     sign_bit, fs);
+		} else if (fs) {
+		    int win = jid++;
+		    int lose = jid++;
+		    sprintf (temp, "bbs #%d,%%1,.J%d\n\t"
+				   "bne.%s %%1,0,.J%d\n"
+				   ".J%d\n\t"
+				   "%s %%0\n"
+				   ".J%d",
+			     sign_bit, win, fs, lose, win, br_op, lose);
+		} else {
+		    int win = jid++;
+		    int lose = jid++;
+		    sprintf (temp, "bbs #%d,%%1,.J%d\n\t"
+				   "move.1 #%d,p\n\t"
+				   "bne.wp %%1,0,.J%d\n\t"
+				   "move.1 #7,p\n"
+				   ".J%d\n\t"
+				   "%s %%0\n"
+				   ".J%d\n\t"
+				   "move.1 #7,p",
+			     sign_bit, win, msn, lose, win, br_op, lose);
+		}
+	    }
+	    goto done;
 	}
 
-	carry_wins = (type == lt || type == le);
+	{
+	    int lose  = jid++;
+	    int lose1 = jid++;
+	    int win0  = jid++;
+	    int carry_wins = (type == lt || type == le);
+	    int note_dead0 = (cmp_insn && REG_P (cmp_op0)
+			      && find_regno_note (cmp_insn, REG_DEAD, REGNO (cmp_op0)) != 0);
+	    int dead0_taken = note_dead0
+			      || (REG_P (cmp_op0) && saturn_reg_dead_at (label, cmp_op0));
+	    int dead0_fall  = note_dead0
+			      || (REG_P (cmp_op0) && saturn_reg_dead_at (NEXT_INSN (insn), cmp_op0));
 
-	sprintf(temp+strlen(temp),	"add.p %%1,%%1\n\t"
-		                        "bc%c .J%d\n",
-		carry_wins ? 'c' : 's', lose);
+	    static char *restore_clean = "\tlsr.p #1,%1\n";
+	    static char *restore_full  = "\tnot.p %1\n\tlsr.p #1,%1\n\tnot.p %1\n";
 
-	sprintf(temp+strlen(temp),	".J%d\n", win);
+	    /* Direct short branch when P==7, reg dead on taken path, and pure lt/ge */
+	    if (is_short && msn == 7 && dead0_taken
+		&& (type == lt || type == ge)) {
+		sprintf (temp, "add.p %%1,%%1\n\tbc%c %%0",
+			 carry_wins ? 's' : 'c');
+		if (!dead0_fall) {
+		    strcat (temp, "\n");
+		    strcat (temp, carry_wins ? restore_clean : restore_full);
+		    temp[strlen (temp) - 1] = '\0';
+		}
+		goto done;
+	    }
 
-	if(carry_wins)
-	    strcat(temp, restore_full);
-	else
-	    strcat(temp, restore_clean);
+	    if (msn != 7)
+		sprintf (temp, "move.1 #%d,p\n\t", msn);
 
-	if(msn != 7)
-	    sprintf(temp+strlen(temp), "\n\tmove.1 #7,p");
+	    if (type == gt) {
+		sprintf (temp + strlen (temp), "beq.wp %%1,0,.J%d\n\t", lose1);
+	    }
+	    else if (type == le) {
+		sprintf (temp + strlen (temp), "beq.wp %%1,0,.J%d\n\t", win0);
+	    }
 
-	sprintf(temp+strlen(temp),      "\n\tjmp %%0\n"
-		                        ".J%d\n",  lose);
+	    sprintf (temp + strlen (temp), "add.p %%1,%%1\n\tbc%c .J%d\n",
+		     carry_wins ? 'c' : 's', lose);
 
-	if(carry_wins)
-	    strcat(temp, restore_clean);
-	else
-	    strcat(temp, restore_full);
+	    if (!dead0_taken) {
+		strcat (temp, carry_wins ? restore_full : restore_clean);
+	    }
 
-	sprintf(temp+strlen(temp),	"\n.J%d", lose1);
+	    if (type == le)
+		sprintf (temp + strlen (temp), ".J%d\n", win0);
 
-	if(msn != 7)
-	    sprintf(temp+strlen(temp), "\n\tmove.1 #7,p");
+	    if (msn != 7)
+		strcat (temp, "\tmove.1 #7,p\n");
+
+	    sprintf (temp + strlen (temp), "\t%s %%0\n.J%d", br_op, lose);
+
+	    if (!dead0_fall) {
+		strcat (temp, "\n");
+		strcat (temp, carry_wins ? restore_clean : restore_full);
+		/* strip trailing newline so label/P-restore appends cleanly */
+		temp[strlen (temp) - 1] = '\0';
+	    }
+
+	    if (type == gt)
+		sprintf (temp + strlen (temp), "\n.J%d", lose1);
+
+	    if (msn != 7)
+		strcat (temp, "\n\tmove.1 #7,p");
+	}
     }
     else {			/* sign-compare 2 registers */
 	int   lose = jid++;
 	int   msn = GET_MODE_SIZE (GET_MODE (cmp_op0)) - 1;
+	int   note_dead0 = (cmp_insn && REG_P (cmp_op0)
+			    && find_regno_note (cmp_insn, REG_DEAD, REGNO (cmp_op0)) != 0);
+	int   note_dead1 = (cmp_insn && REG_P (cmp_op1)
+			    && find_regno_note (cmp_insn, REG_DEAD, REGNO (cmp_op1)) != 0);
+	int   dead0_taken = note_dead0
+			    || (REG_P (cmp_op0) && saturn_reg_dead_at (label, cmp_op0));
+	int   dead0_fall  = note_dead0
+			    || (REG_P (cmp_op0) && saturn_reg_dead_at (NEXT_INSN (insn), cmp_op0));
+	int   dead1_taken = note_dead1
+			    || (REG_P (cmp_op1) && saturn_reg_dead_at (label, cmp_op1));
+	int   dead1_fall  = note_dead1
+			    || (REG_P (cmp_op1) && saturn_reg_dead_at (NEXT_INSN (insn), cmp_op1));
+
+	/* Direct short branch when P==7 and both regs dead on taken path */
+	if (is_short && msn == 7 && dead0_taken && dead1_taken) {
+	    char *dir_op = reversed ? cmp_str[cmp_rev[type]] : cmp_str[type];
+	    sprintf (temp, "add.p #8,%%1\n\t"
+			   "add.p #8,%%2\n\t"
+			   "b%s.wp %%1,%%2,%%0",
+		     dir_op);
+	    if (!dead0_fall)
+		strcat (temp, "\n\tsub.p #8,%1");
+	    if (!dead1_fall)
+		strcat (temp, "\n\tsub.p #8,%2");
+	    goto done;
+	}
 
 	/* here, reversed is not */
 	char* operator = reversed ? cmp_str[type] : cmp_str[cmp_rev[type]];
@@ -365,24 +880,28 @@ cmp_jmp (op, label, reversed)
 
 	sprintf(temp+strlen(temp),	"add.p #8,%%1\n\t"
 		                        "add.p #8,%%2\n\t"
-		                        "b%s.wp %%1,%%2,.J%d\n\t",
+		                        "b%s.wp %%1,%%2,.J%d\n",
 		operator, lose);
 
-	sprintf(temp+strlen(temp),	"sub.p #8,%%1\n\t"
-		                        "sub.p #8,%%2\n\t");
-	if(msn != 7) 
-	    sprintf(temp+strlen(temp),	"move.1 #7,p\n\t");
-	
-	sprintf(temp+strlen(temp),	"jmp %%0\n"
-			                ".J%d\n\t", lose);
+	if (!dead0_taken)
+	    strcat (temp, "\tsub.p #8,%1\n");
+	if (!dead1_taken)
+	    strcat (temp, "\tsub.p #8,%2\n");
+	if (msn != 7)
+	    strcat (temp, "\tmove.1 #7,p\n");
 
-	sprintf(temp+strlen(temp),	"sub.p #8,%%1\n\t"
-		                        "sub.p #8,%%2");
-	if(msn != 7) 
-	    sprintf(temp+strlen(temp),	"\n\tmove.1 #7,p");
+	sprintf(temp+strlen(temp),	"\t%s %%0\n.J%d", br_op, lose);
+
+	if (!dead0_fall)
+	    strcat (temp, "\n\tsub.p #8,%1");
+	if (!dead1_fall)
+	    strcat (temp, "\n\tsub.p #8,%2");
+	if (msn != 7)
+	    strcat (temp, "\n\tmove.1 #7,p");
     }
 	    
  done:
+    cmp_insn = 0;
     x[0]=label;
     x[1]=cmp_op0;
     x[2]=cmp_op1 ? cmp_op1 : const0_rtx;
@@ -392,7 +911,7 @@ cmp_jmp (op, label, reversed)
 }
 
 
-char	*saturn_add_unroll = "64";	/* -munroll-adds-above-64 */
+char	*saturn_add_unroll = "112";	/* -munroll-adds-above-112 (7x 7c = 49c vs ~56c long add) */
 
 char *
 
@@ -871,6 +1390,42 @@ int	register_move_cost(from, to)
 
 	         
 
+static int saturn_omitted_prologue = 0;
+
+static int
+saturn_func_mentions_reg (regno)
+     int regno;
+{
+    rtx insn;
+    rtx reg = gen_rtx (REG, Pmode, regno);
+
+    for (insn = get_insns (); insn; insn = NEXT_INSN (insn)) {
+	if (GET_RTX_CLASS (GET_CODE (insn)) == 'i'
+	    && reg_mentioned_p (reg, PATTERN (insn)))
+	    return 1;
+    }
+    return 0;
+}
+
+static int
+saturn_can_omit_prologue (local_storage_size)
+     int local_storage_size;
+{
+    extern int current_function_args_size;
+    extern int current_function_varargs;
+    extern int current_function_stdarg;
+    extern int leaf_function_p ();
+
+    return (optimize
+	    && local_storage_size == 0
+	    && leaf_function_p ()
+	    && current_function_args_size == 0
+	    && !current_function_varargs
+	    && !current_function_stdarg
+	    && !saturn_func_mentions_reg (FRAME_POINTER_REGNUM)
+	    && !saturn_func_mentions_reg (STACK_POINTER_REGNUM));
+}
+
 void
 function_prologue(file, local_storage_size)       
      FILE *file;
@@ -884,6 +1439,11 @@ function_prologue(file, local_storage_size)
 	    fprintf (file, " %s", reg_names[i]);
 	}
     }
+    saturn_omitted_prologue = saturn_can_omit_prologue (local_storage_size);
+    if (saturn_omitted_prologue) {
+	fputs (" (leaf: no prologue)\n", file);
+	return;
+    }
     fprintf (file, "\n\tmove.a #%d,d0\n", local_storage_size + 10);
     fputs ("\tjsr ___prologue\n", file);
 }
@@ -893,7 +1453,10 @@ function_epilogue(file, local_storage_size)
      FILE *file;
      int local_storage_size;
 {
-    fputs ("\tjmp ___epilogue\n", file);
+    if (saturn_omitted_prologue)
+	fputs ("\trtn\n", file);
+    else
+	fputs ("\tjmp ___epilogue\n", file);
 }
 
 

@@ -308,6 +308,105 @@ def test_host_float_const_folding(xgcc: Path, shlib_dir: Path, td: Path) -> None
     assert rc == 0, f"float_fold failed at check {rc}"
 
 
+def test_optimizations_and_edge_cases(xgcc: Path, shlib_dir: Path, td: Path) -> None:
+    rc = compile_and_run(
+        xgcc,
+        shlib_dir,
+        td,
+        "opt_regressions",
+        """
+        /* Regression 1: sub* must NOT be marked commutative */
+        int abs_diff(int a, int b) {
+            return (a < b) ? (b - a) : (a - b);
+        }
+
+        /* Regression 2: signed x <= 0 and x > 0 must NOT corrupt x == 0 when live */
+        int check_le_zero_live(int x) {
+            int tag = 0;
+            if (x <= 0) {
+                tag = 100 + x; /* x must still be 0 when x == 0! */
+            } else {
+                tag = 200 + x;
+            }
+            return tag;
+        }
+        int check_gt_zero_live(int x) {
+            int tag = 0;
+            if (x > 0) {
+                tag = 300 + x;
+            } else {
+                tag = 400 + x; /* x must still be 0 when x == 0! */
+            }
+            return tag;
+        }
+
+        /* Regression 3: 8-bit and 16-bit signed comparisons against 0 (bbs/bbc) */
+        int classify_schar(signed char v) {
+            int r = 0;
+            if (v < 0) r |= 1;
+            if (v >= 0) r |= 2;
+            if (v <= 0) r |= 4;
+            if (v > 0) r |= 8;
+            return r;
+        }
+        int classify_sshort(short v) {
+            int r = 0;
+            if (v < 0) r |= 1;
+            if (v >= 0) r |= 2;
+            if (v <= 0) r |= 4;
+            if (v > 0) r |= 8;
+            return r;
+        }
+
+        /* Regression 4: add/sub immediates (-16..+16) across widths */
+        int imm_ops(int x) {
+            x += 1; x += 5; x += 16; x -= 1; x -= 7; x -= 16;
+            return x; /* net -2 */
+        }
+
+        /* Regression 5: leaf calls with no prologue called inside non-leaf loop */
+        int leaf_inc(int x) { return x + 3; }
+
+        int main(void) {
+            volatile int a = 3, b = 10, z = 0, neg = -7, pos = 9;
+            if (abs_diff(a, b) != 7) return 1;
+            if (abs_diff(b, a) != 7) return 2;
+            if (abs_diff(-5, 10) != 15) return 3;
+            if (abs_diff(10, -5) != 15) return 4;
+
+            if (check_le_zero_live(z) != 100) return 5;
+            if (check_le_zero_live(neg) != 93) return 6;
+            if (check_le_zero_live(pos) != 209) return 7;
+            if (check_gt_zero_live(z) != 400) return 8;
+            if (check_gt_zero_live(neg) != 393) return 9;
+            if (check_gt_zero_live(pos) != 309) return 10;
+
+            if (classify_schar(-128) != (1 | 4)) return 11;
+            if (classify_schar(-1)   != (1 | 4)) return 12;
+            if (classify_schar(0)    != (2 | 4)) return 13;
+            if (classify_schar(1)    != (2 | 8)) return 14;
+            if (classify_schar(127)  != (2 | 8)) return 15;
+
+            if (classify_sshort(-32768) != (1 | 4)) return 16;
+            if (classify_sshort(-1)     != (1 | 4)) return 17;
+            if (classify_sshort(0)      != (2 | 4)) return 18;
+            if (classify_sshort(1)      != (2 | 8)) return 19;
+            if (classify_sshort(32767)  != (2 | 8)) return 20;
+
+            if (imm_ops(100) != 98) return 21;
+
+            {
+                int i, s = 0;
+                for (i = 0; i < 20; i++) s += leaf_inc(i);
+                if (s != 250) return 22;
+            }
+            return 0;
+        }
+        """,
+    )
+    assert rc == 0, f"opt_regressions failed at check {rc}"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--xgcc-exe", required=True)
@@ -327,6 +426,7 @@ def main() -> int:
             test_extensions_and_pointers,
             test_libc_and_libmalloc,
             test_host_float_const_folding,
+            test_optimizations_and_edge_cases,
         ]
         for fn in tests:
             fn(xgcc, shlib_dir, td)

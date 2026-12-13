@@ -139,8 +139,9 @@ extern  char	*saturn_add_unroll;
 extern  int			parm_alloc_order[N_REG_PARMS];
 
 /* 1 for registers that have pervasive standard uses
-   and are not available for the register allocator.  */   
-#define FIXED_REGISTERS {0,0, 0,0,0,0, 0,0,0,0,0, 0,0,0,0,0,0}
+   and are not available for the register allocator.  
+   R1 (reg 7) is STACK_POINTER_REGNUM and must never be allocated as scratch.  */   
+#define FIXED_REGISTERS {0,0, 0,0,0,0, 0,1,0,0,0, 0,0,0,0,0,0}
 
 /* 1 for registers not available across function calls.
    These must include the FIXED_REGISTERS and also any
@@ -151,7 +152,7 @@ extern  int			parm_alloc_order[N_REG_PARMS];
 	                /*   d0-d1   a - d    r0 - r4     hs0-hs5   */
 #define CALL_USED_REGISTERS { 1,1,  1,1,1,1, 1,1,1,1,1, 1,1,1,1,1,1 }
 	        
-#define REG_ALLOC_ORDER { 6,7,8,9,10,  5,4,2,3, 0,1, 11,12,13,14,15,16 }
+#define REG_ALLOC_ORDER { 6,8,9,10,7,  5,4,2,3, 0,1, 11,12,13,14,15,16 }
 
 /* Return number of consecutive hard regs needed starting at reg REGNO
    to hold something of mode MODE.
@@ -921,6 +922,9 @@ do							\
 
 #define MACHINE_DEPENDENT_REORG(INSN) fake_indexed_addressing(INSN)
 
+#define ADJUST_INSN_LENGTH(INSN, LENGTH) \
+	(LENGTH) = saturn_insn_length ((INSN), (LENGTH))
+
 /* Functions defined in saturn.c */
 	extern char *cmp_set();
 	extern char *cmp_jmp();
@@ -930,6 +934,11 @@ do							\
 	extern char *output_shift_insn();
 	extern char *output_clr_insn();
 	extern void  saturn_output_ascii();
+	extern int   saturn_add_operand();
+	extern char *saturn_output_add();
+	extern char *saturn_output_movpdi();
+	extern int   saturn_insn_length();
+	extern char *saturn_output_jump();
 
 
 /* **************** Floating point stuff (place holders) **************** */

@@ -26,6 +26,13 @@
 
 
 ;;
+;; Conservative instruction length attribute (in Saturn nibbles) to enable
+;; GCC shorten_branches().  Refined per-insn by ADJUST_INSN_LENGTH ->
+;; saturn_insn_length() in saturn.c.
+;;
+(define_attr "length" "" (const_int 16))
+
+;;
 ;; extra addition insns
 ;;    must be placed before standard additions
 ;;    addpdi3_const must be placed before addI
@@ -72,19 +79,19 @@
 ;;
 
 (define_insn "addhi3"
-  [(set (match_operand:HI 0 "register_operand" "=t,c,d")
-	(plus:HI (match_operand:HI 1 "register_operand" "%0,0,0")
-		 (match_operand:HI 2 "register_operand" "t,d,c")))]
+  [(set (match_operand:HI 0 "register_operand" "=td,td,t,c,d")
+	(plus:HI (match_operand:HI 1 "register_operand" "%0,0,0,0,0")
+		 (match_operand:HI 2 "saturn_add_operand" "I,J,t,d,c")))]
   ""
-  "add.b %2,%0")
+  "* return saturn_output_add (operands, \"b\");")
 
 
 (define_insn "addsi3"
-  [(set (match_operand:SI 0 "register_operand" "=t,c,d")
-	(plus:SI (match_operand:SI 1 "register_operand" "%0,0,0")
-		 (match_operand:SI 2 "register_operand" "t,d,c")))]
+  [(set (match_operand:SI 0 "register_operand" "=td,td,t,c,d")
+	(plus:SI (match_operand:SI 1 "register_operand" "%0,0,0,0,0")
+		 (match_operand:SI 2 "saturn_add_operand" "I,J,t,d,c")))]
   ""
-  "add.a %2,%0")
+  "* return saturn_output_add (operands, \"a\");")
 
 
 (define_insn "addpdi3"
@@ -96,19 +103,19 @@
  
 
 (define_insn "adddi3"
-  [(set (match_operand:DI 0 "register_operand" "=t,c,d")
-	(plus:DI (match_operand:DI 1 "register_operand" "%0,0,0")
-		 (match_operand:DI 2 "register_operand" "t,d,c")))]
+  [(set (match_operand:DI 0 "register_operand" "=td,td,t,c,d")
+	(plus:DI (match_operand:DI 1 "register_operand" "%0,0,0,0,0")
+		 (match_operand:DI 2 "saturn_add_operand" "I,J,t,d,c")))]
   ""
-  "add.wp %2,%0")
+  "* return saturn_output_add (operands, \"wp\");")
 
 
 (define_insn "addti3"
-  [(set (match_operand:TI 0 "register_operand" "=t,c,d")
-	(plus:TI (match_operand:TI 1 "register_operand" "%0,0,0")
-		 (match_operand:TI 2 "register_operand" "t,d,c")))]
+  [(set (match_operand:TI 0 "register_operand" "=td,td,t,c,d")
+	(plus:TI (match_operand:TI 1 "register_operand" "%0,0,0,0,0")
+		 (match_operand:TI 2 "saturn_add_operand" "I,J,t,d,c")))]
   ""
-  "add.w %2,%0")
+  "* return saturn_output_add (operands, \"w\");")
 
 
 ;;
@@ -117,7 +124,7 @@
 
 (define_insn "subhi3"
   [(set (match_operand:HI 0 "register_operand" "=t,c,d")
-	(minus:HI (match_operand:HI 1 "register_operand" "%0,0,0")
+	(minus:HI (match_operand:HI 1 "register_operand" "0,0,0")
 		  (match_operand:HI 2 "register_operand" "t,d,c")))]
   ""
   "sub.b %2,%0")
@@ -125,7 +132,7 @@
 
 (define_insn "subsi3"
   [(set (match_operand:SI 0 "register_operand" "=t,c,d")
-	(minus:SI (match_operand:SI 1 "register_operand" "%0,0,0")
+	(minus:SI (match_operand:SI 1 "register_operand" "0,0,0")
 		  (match_operand:SI 2 "register_operand" "t,d,c")))]
   ""
   "sub.a %2,%0")
@@ -133,7 +140,7 @@
 
 (define_insn "subdi3"
   [(set (match_operand:DI 0 "register_operand" "=t,c,d")
-	(minus:DI (match_operand:DI 1 "register_operand" "%0,0,0")
+	(minus:DI (match_operand:DI 1 "register_operand" "0,0,0")
 		  (match_operand:DI 2 "register_operand" "t,d,c")))]
   ""
   "sub.wp %2,%0")
@@ -141,7 +148,7 @@
 
 (define_insn "subti3"
   [(set (match_operand:TI 0 "register_operand" "=t,c,d")
-	(minus:TI (match_operand:TI 1 "register_operand" "%0,0,0")
+	(minus:TI (match_operand:TI 1 "register_operand" "0,0,0")
 		  (match_operand:TI 2 "register_operand" "t,d,c")))]
   ""
   "sub.w %2,%0")
@@ -319,15 +326,7 @@
   [(set (match_operand:PDI 0 "general_operand" "=DRtm,q,c,d,D,D,q,q")
 	(match_operand:PDI 1 "general_operand" "q,Rtm,d,c,n,i,D,i"))]
   ""
-  "@
-   move.a %1,%0
-   move.a %1,%0
-   move.a %1,%0
-   move.a %1,%0
-   move.a #%A1,%0
-   move.ao #%A1,%0
-   exg.a %1,%0\;move.a %0,%1  ; optimize me
-   move.1 #0,p\;move.ao #%A1,%0\;move.1 #7,p")
+  "* return saturn_output_movpdi (insn, operands, which_alternative);")
 
 
 
@@ -430,11 +429,11 @@
 
 (define_insn "tsthi"
   [(set (cc0)
-	(match_operand:HI 0 "register_operand" "t,d"))]
+	(match_operand:HI 0 "register_operand" "q,?b,?d"))]
   ""
   "*
-    extern rtx cmp_op0, cmp_op1;
-    cmp_op0=operands[0]; cmp_op1=0;
+    extern rtx cmp_op0, cmp_op1, cmp_insn;
+    cmp_op0=operands[0]; cmp_op1=0; cmp_insn=insn;
     return \"\";
 ")
 
@@ -444,19 +443,19 @@
 	         (match_operand:HI 1 "register_operand" "t,d,c")))]
   ""
   "*
-    extern rtx cmp_op0, cmp_op1;
-    cmp_op0=operands[0]; cmp_op1=operands[1];
+    extern rtx cmp_op0, cmp_op1, cmp_insn;
+    cmp_op0=operands[0]; cmp_op1=operands[1]; cmp_insn=insn;
     return \"\";
 ")
 
 
 (define_insn "tstsi"
   [(set (cc0)
-	(match_operand:SI 0 "register_operand" "t,d"))]
+	(match_operand:SI 0 "register_operand" "q,?b,?d"))]
   ""
   "*
-    extern rtx cmp_op0, cmp_op1;
-    cmp_op0=operands[0]; cmp_op1=0;
+    extern rtx cmp_op0, cmp_op1, cmp_insn;
+    cmp_op0=operands[0]; cmp_op1=0; cmp_insn=insn;
     return \"\";
 ")
 
@@ -466,8 +465,8 @@
 	         (match_operand:SI 1 "register_operand" "t,d,c")))]
   ""
   "*
-    extern rtx cmp_op0, cmp_op1;
-    cmp_op0=operands[0]; cmp_op1=operands[1];
+    extern rtx cmp_op0, cmp_op1, cmp_insn;
+    cmp_op0=operands[0]; cmp_op1=operands[1]; cmp_insn=insn;
     return \"\";
 ")
 
@@ -477,8 +476,8 @@
 	(match_operand:PDI 0 "register_operand" "t,d"))]
   ""
   "*
-    extern rtx cmp_op0, cmp_op1;
-    cmp_op0=operands[0]; cmp_op1=0;
+    extern rtx cmp_op0, cmp_op1, cmp_insn;
+    cmp_op0=operands[0]; cmp_op1=0; cmp_insn=insn;
     return \"\";
 ")
 
@@ -488,8 +487,8 @@
 	         (match_operand:PDI 1 "register_operand" "t,d,c")))]
   ""
   "*
-    extern rtx cmp_op0, cmp_op1;
-    cmp_op0=operands[0]; cmp_op1=operands[1];
+    extern rtx cmp_op0, cmp_op1, cmp_insn;
+    cmp_op0=operands[0]; cmp_op1=operands[1]; cmp_insn=insn;
     return \"\";
 ")
 
@@ -500,8 +499,8 @@
 	(match_operand:DI 0 "register_operand" "t,d"))]
   ""
   "*
-    extern rtx cmp_op0, cmp_op1;
-    cmp_op0=operands[0]; cmp_op1=0;
+    extern rtx cmp_op0, cmp_op1, cmp_insn;
+    cmp_op0=operands[0]; cmp_op1=0; cmp_insn=insn;
     return \"\";
 ")
 
@@ -511,8 +510,8 @@
 	         (match_operand:DI 1 "register_operand" "t,d,c")))]
   ""
   "*
-    extern rtx cmp_op0, cmp_op1;
-    cmp_op0=operands[0]; cmp_op1=operands[1];
+    extern rtx cmp_op0, cmp_op1, cmp_insn;
+    cmp_op0=operands[0]; cmp_op1=operands[1]; cmp_insn=insn;
     return \"\";
 ")
 
@@ -523,8 +522,8 @@
 	(match_operand:TI 0 "register_operand" "t,d"))]
   ""
   "*
-    extern rtx cmp_op0, cmp_op1;
-    cmp_op0=operands[0]; cmp_op1=0;
+    extern rtx cmp_op0, cmp_op1, cmp_insn;
+    cmp_op0=operands[0]; cmp_op1=0; cmp_insn=insn;
     return \"\";
 ")
 
@@ -534,8 +533,8 @@
 	         (match_operand:TI 1 "register_operand" "t,d,c")))]
   ""
   "*
-    extern rtx cmp_op0, cmp_op1;
-    cmp_op0=operands[0]; cmp_op1=operands[1];
+    extern rtx cmp_op0, cmp_op1, cmp_insn;
+    cmp_op0=operands[0]; cmp_op1=operands[1]; cmp_insn=insn;
     return \"\";
 ")
 
@@ -595,7 +594,7 @@
   [(set (pc)
 	(label_ref (match_operand 0 "" "")))]
   ""
-  "jmp %0")
+  "* return saturn_output_jump (insn, operands[0]);")
 
 (define_insn "indirect_jump"
   [(set (pc)
@@ -714,7 +713,7 @@
 		      (label_ref (match_operand 1 "" ""))
 		      (pc)))]
   ""
-  "* return cmp_jmp(operands[0], operands[1], 0); ")
+  "* return cmp_jmp(insn, operands[0], operands[1], 0); ")
 
 (define_insn "reverse_cond_branch"
   [(set (pc)
@@ -723,7 +722,7 @@
 		      (pc)
 		      (label_ref (match_operand 1 "" ""))))]
   ""
-  "* return cmp_jmp(operands[0], operands[1], 1); ")
+  "* return cmp_jmp(insn, operands[0], operands[1], 1); ")
 
 
 
@@ -1101,8 +1100,8 @@
    (clobber (reg:DF 5))]
   ""
   "*
-    extern rtx cmp_op0, cmp_op1;
-    cmp_op0 = operands[0]; cmp_op1 = operands[1];
+    extern rtx cmp_op0, cmp_op1, cmp_insn;
+    cmp_op0 = operands[0]; cmp_op1 = operands[1]; cmp_insn = insn;
     output_lib_cmp (insn, cmp_op0, cmp_op1);
     return \"; compare float %0, %1\";
   ")
@@ -1117,8 +1116,8 @@
    (clobber (reg:TF 5))]
   ""
   "*
-    extern rtx cmp_op0, cmp_op1;
-    cmp_op0 = operands[0]; cmp_op1 = operands[1];
+    extern rtx cmp_op0, cmp_op1, cmp_insn;
+    cmp_op0 = operands[0]; cmp_op1 = operands[1]; cmp_insn = insn;
     output_lib_cmp (insn, cmp_op0, cmp_op1);
     return \"; compare double %0, %1\";
   ")

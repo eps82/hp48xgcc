@@ -105,6 +105,18 @@ Tracking progress against the roadmap in [`doc/feasibility.md`](feasibility.md).
 - Added complete relocatable `cmake --install` rules in `src/gcc/CMakeLists.txt` (`as`/`ld`) and `src/target/CMakeLists.txt` (`include/`, `lib/hp48/`, `lib/hp49/`, `download/hp48/`, `download/hp49/`) and verified standalone installed `xgcc` compiling & linking both HP48 (`HPHP48-E`) and HP49G (`HPHP49-C`) binaries on both Windows `x64` and Linux `x86_64`.
 - Authored top-level `README.md` with build, install, `-mhp48`/`-mhp49` usage, calculator deployment, and test documentation.
 
+## Post-Phase 6 Optimization Pass
+- Prototyped, benchmarked, implemented, and verified 6 Saturn backend optimizations (documented in `doc/optimizations.md`, benchmarked via `tests/emu/bench_optimizations.py`):
+  1. Immediate `±1..±16` operands (`inc`/`dec`/`add #n`/`sub #n`) in `add{hi,si,di,ti}3`.
+  2. Safe leaf-function `___prologue`/`___epilogue` elision (`rtn` directly).
+  3. Relative `bra.3`/`bra.4` intra-function jumps (0 relocations) and direct short conditional `GOYES` branches via GCC `shorten_branches()` + conservative Saturn nibble-length estimator `saturn_insn_length()`.
+  4. Per-path dead-register restore elision in `cmp_jmp` and `movpdi` (`REG_DEAD` + `saturn_reg_dead_at()`).
+  5. Single-instruction `?ABIT`/`?CBIT` (`bbs`/`bbc`) for 4/8/16-bit signed comparisons against zero.
+  6. Raised `saturn_add_unroll` threshold from `64` to `112`.
+- Fixed 3 latent upstream compiler bugs uncovered during optimization benchmarking (`sub{hi,si,di,ti}3` erroneous `%` commutative constraint, signed `<= 0` zero-value corruption when live, and `R1` `STACK_POINTER_REGNUM` missing from `FIXED_REGISTERS`), with regression coverage added to `tests/emu/test_emu_c_runtime.py`.
+- Achieved **−5.5% to −44.6%** execution-step reductions, **−15.9% to −27.1%** binary-size reductions across control-flow benchmarks, **−27.3%** size reduction on `libc.sl`, and **−9.4%** (−1,083 B) on `hp49/libm.sl`.
+- Verified `5/5` CTest suites passing on `win-ninja-x64`, `win-ninja-x86`, `linux-gcc-x64`, and `linux-clang-x64`, with 12/12 SHA-256 bit-for-bit parity across all 64-bit host builds.
+
 
 
 
