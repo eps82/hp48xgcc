@@ -368,3 +368,75 @@ flowchart TD
 | `LKV` semantic subtleties when replacing with STL (e.g., `Str` 1-based vs 0-based `after()`/`before()`, embedded NUL bytes in macro bodies) | Medium | Medium | Write comprehensive unit tests for the new `Str`/`NibStr` wrapper matching `class.cc`'s exact edge cases (notice `class.cc:2972` embeds `(char)0` as a line delimiter inside macro strings—`std::string` handles embedded NULs natively if `size()` is used instead of `c_str()`!). |
 | GCC 2.7.2 K&R C compilation failures on newer Linux GCC 14+ / Clang | High | Low | Use explicit `-std=gnu89` (or CMake compiler flags) on the vendored GCC 2.7.2 target only, keeping all new/modernized code in `src/binutils/` strictly warning-clean ISO C17/C++17. |
 | Upstream `gcc-2.7.2.tar.gz` acquisition & GPLv2 compliance | Low | Low | Fetch from official GNU mirror (`ftp.gnu.org/old-gnu/gcc/gcc-2.7.2.tar.gz`), preserve all FSF copyright headers and `COPYING`, and isolate `class`/`clld` cleanly with `LKV` completely removed. |
+
+---
+
+## Part 5: VS Code IDE Integration & C Source-Level Debugging
+
+This section evaluates the effort and architecture required to integrate the modernized `hp48xgcc` toolchain into an existing VS Code extension that already provides System RPL/Saturn assembly support, an integrated Saturn emulator, and a Debug Adapter Protocol (DAP) debugger.
+
+### Current Toolchain Debug-Info Status
+
+As of the modernized post-Phase 6 release, **no debug-info pipeline is emitted yet**:
+- **`cc1` (`src/gcc/config/saturn/local-hp48.h:623`)**: `DBX_DEBUGGING_INFO` is commented out, and `ASM_OUTPUT_SOURCE_LINE` is not wired up. However, upstream GCC 2.7.2's complete STABS emitter (`gcc-2.7.2/dbxout.c`) is already compiled and linked into `cc1`.
+- **Assembler (`src/binutils/class/class.cpp`) & Object Format (`src/binutils/common/object.hpp`)**: `class` supports no debug pseudo-directives (`.file`/`.loc`/`.stabs`), and `ObjectFile` stores only `relocs`, `imports`, `exports`, and `body`.
+- **Linker (`src/binutils/clld/clld.cpp`)**: `clld` strips all non-exported symbols and emits no symbol map or debug sidecar file.
+
+### 5.1 Compiler & Build Integration — Low Complexity (~1–2 days)
+
+Integrating C compilation and execution without C source debugging is immediately viable with zero changes to `hp48xgcc`:
+- **Self-contained distribution**: `cmake --install` produces a relocatable directory (`bin/`, `include/`, `lib/{hp48,hp49}`, `download/{hp48,hp49}`) with no external runtime DLLs or hardcoded paths (`xgcc` resolves all sub-tools and libraries relative to its own executable).
+- **Problem matching**: `xgcc` emits standard GCC `file.c:line: message` diagnostics, compatible with VS Code's built-in `$gcc` problem matcher.
+- **Emulator execution**: `-mhp48` (default) and `-mhp49` produce standard `HPHP48-E` / `HPHP49-C` binaries that load and run directly alongside `GCCLDD` / `GCCLDD49` and the target `.sl` shared libraries.
+
+### 5.2 C Source-Level Debugging — Tiered Complexity Roadmap
+
+```mermaid
+flowchart LR
+    C["C Source (.c)"] -->|xgcc -g| S["Saturn ASM (.s)<br/>.file / .loc / .stabs"]
+    S -->|class| O["Object (.o)<br/>+ optional debug section"]
+    O -->|clld --debug-map| BIN["HP48/HP49 Binary"]
+    O -->|clld --debug-map| MAP["Sidecar (.dbg.json)<br/>relocated base-relative offsets"]
+    BIN --> EMU["IDE Saturn Emulator<br/>(captures GCCLDD base_addr)"]
+    MAP --> DAP["VS Code DAP Adapter"]
+    EMU <--> DAP
+```
+
+#### Tier 1: C Breakpoints, Line Stepping, Call Stack, Disassembly & Registers — Medium-Low (~3–5 days)
+Provides source-level breakpoints, `stepOver`/`stepIn`/`stepOut`, C call-stack frames, and synchronized assembly/register views with ~300–400 LOC of toolchain changes:
+
+1. **`cc1` (`local-hp48.h` / `saturn.c`)**: Under `-g`, emit lightweight pseudo-directives (e.g., `.file "foo.c"`, `.loc <line>`, `.func _foo <frame_size>`) via `ASM_OUTPUT_SOURCE_FILENAME` and `ASM_OUTPUT_SOURCE_LINE`.
+2. **`class` (`class.cpp` & `object.hpp`)**: Parse those directives and append an optional debug metadata section to `.o` recording `(nibble_offset, file, line)` entries and internal/function symbol offsets (keeping backward compatibility with existing `.o`/`.sl` files).
+3. **`clld` (`clld.cpp`)**: Add a `--debug-map <file.dbg.json>` (or `-g`) option that relocates every function, global symbol, and `(file, line) -> [start_nib, end_nib]` entry relative to the linked program's code base (`0x00000`) and writes a JSON sidecar alongside the calculator binary.
+4. **Call-stack unwinding**: In `src/target/lib-source/libgcc/lib0.S:38-68`, every standard C frame maintains a linked chain via `D1`:
+   - `[D1 + 0..4]` = 5-nibble return address
+   - `[D1 + 5..9]` = 5-nibble saved caller `D1`
+   - Leaf-function prologue elision only activates when `optimize != 0`, so compiling debug builds with `-O0 -g` guarantees uniform `D1` frames for every function. (Under `-O2`, an active leaf frame's return address is simply on top of the hardware `RSTK`.)
+5. **DAP stepping**: Translate DAP `setBreakpoints` to `base_addr + nibble_offset`; implement `next`/`stepIn`/`stepOut` by stepping the emulator until `PC` exits the current `(file, line)` nibble range while tracking call depth (`D1` / `RSTK`).
+
+#### Tier 2: Variable Inspection (Globals, Locals, Parameters, Arrays & Structs) — Medium-High (~1.5–3 weeks)
+Populates VS Code's **Variables** pane with typed C values and expandable pointers/arrays/structs:
+
+1. **Enable STABS (`DBX_DEBUGGING_INFO`) in `cc1`**: Uncomment `#define DBX_DEBUGGING_INFO` in `local-hp48.h` and configure `ASM_OUTPUT_SOURCE_LINE` / STABS macros so `dbxout.c` emits `.stabs` / `.stabn` records carrying full C type graphs (primitives, pointers, arrays, structs/unions, typedefs), globals (`N_GSYM`), parameters (`N_PSYM`), frame locals (`N_LSYM` with exact `D1` nibble offsets), register variables (`N_RSYM`), functions (`N_FUN`), and source lines (`N_SLINE`).
+2. **Pass STABS through `class` → `clld` → `.dbg.json`**: Capture `.stabs`/`.stabn` directives in `class` (attaching the current nibble address), relocate symbol/line addresses in `clld`, and emit them in the JSON sidecar.
+3. **TypeScript STABS parser in the IDE**: A ~300–500 LOC STABS parser in the VS Code extension resolves scopes (`Locals`, `Globals`, `Saturn Registers`) and lazily expands pointers, arrays, and struct fields directly from emulator RAM.
+4. **Optimization caveat**: Debug builds should use `-O0 -g`, where GCC 2.7.2 keeps locals consistently in the `D1` stack frame. Under `-O2`, GCC 2.7.2 STABS lacks DWARF-style live-range location lists, so register-promoted or elided locals may be unavailable.
+
+#### Tier 3: Watch Expressions & C Expression Evaluator — High (1+ month)
+Supporting arbitrary C expressions in VS Code's Watch / Debug Console (e.g., `nodes[i + 1]->val * 2`) requires a C expression parser/evaluator in TypeScript operating over the STABS type table. In practice, **Tier 1 + Tier 2** covers the vast majority of embedded/calculator debugging workflows.
+
+### 5.3 Saturn-Specific Integration Constraints
+
+| Constraint | Impact on IDE / Debugger | Recommended Handling |
+| :--- | :--- | :--- |
+| **Dynamic relocation by `GCCLDD` / `GCCLDD49`** | HP48/HP49 RAM objects have no fixed link-time address; `GCCLDD` relocates the binary to a runtime `base_addr` before jumping into `crt0`/`_main`. | Store all `.dbg.json` addresses as **base-relative nibble offsets**. Add an emulator launch hook (detecting `GCCLDD` jumping into `crt0` or reading `GCCLDD`'s base-address table) to capture `base_addr` at runtime and bind pending breakpoints. |
+| **4-bit nibble addressing (`BITS_PER_UNIT = 4`)** | Every symbol address, struct member offset, and `D1` frame offset emitted by `cc1` is measured in **nibbles**, not 8-bit bytes (`char`=2, `short`=4, `ptr`=5, `int`/`long`=8, `long long`=16 nibbles). | Read emulator memory directly in little-endian nibbles using the widths from STABS/ABI rather than assuming 8-bit byte scaling. |
+| **Saturn BCD floating-point (`float`/`double`)** | `float` and `double` are 16-nibble Saturn BCD (`sign` + 12-digit mantissa + 3-digit signed exponent), not IEEE-754. | Decode 16-nibble BCD values in the DAP variable formatter (see `_decode_bcd` in `tests/emu/saturn_emu.py` for reference). |
+| **Debug builds vs. `-O2` optimizations** | Leaf-function prologue elision and register promotion complicate unwinding/variable lookup under `-O2`. | Default IDE debug launch configs to `-O0 -g` (uniform `D1` frames, stack-resident locals); optionally offer `-O2 -g` for release profiling/line stepping. |
+
+### 5.4 Recommended Phasing from the IDE Side
+
+1. **Milestone A**: Integrate `xgcc` build tasks, problem matcher, and emulator launch (`-mhp48`/`-mhp49`).
+2. **Milestone B (Tier 1)**: Add `-g` (`.file`/`.loc`/`.func`) + `clld --debug-map <.dbg.json>` in `hp48xgcc`, wire the `GCCLDD` runtime `base_addr` hook in the IDE emulator, and enable C breakpoints, line stepping, and `D1` call-stack unwinding.
+3. **Milestone C (Tier 2)**: Upgrade `-g` to emit STABS (`DBX_DEBUGGING_INFO`) through `class`/`clld` into `.dbg.json`, and add a TypeScript STABS parser + Saturn nibble/BCD formatter for the DAP **Variables** view.
+
