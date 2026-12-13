@@ -8,8 +8,8 @@ Tracking progress against the roadmap in [`doc/feasibility.md`](feasibility.md).
 | :---: | :--- | :--- | :--- |
 | **Phase 0** | Repository scaffolding, directory layout & CMake presets | **Complete** | Top-level CMake, presets for MSVC x64/x86 & Linux GCC/Clang, overlay layout over pristine `gcc-2.7.2/` & `hp48xgcc-1.0.2-source/`. |
 | **Phase 1** | Modernize binutils (`class`, `clld`, `objdump`) — C++17, remove `LKV`, fixed-width `.o`/`.slo` | **Complete** | Zero-warning MSVC x64 & x86 builds; `LKV` fully replaced with C++17 STL + fixed-width LE I/O; CTest unit & E2E pipeline tests passing. |
-| **Phase 2** | Bring up GCC 2.7.2 + fixed `config-saturn` via CMake (Win32 MSVC & Linux `x86_64`) | Pending | Next milestone (overlay `src/gcc/` over `gcc-2.7.2/`). |
-| **Phase 3** | Native 64-bit Windows (`x64` MSVC `LLP64`) hardening for GCC core | Pending | `intptr_t` / 64-bit `HOST_WIDE_INT` audit + bit-for-bit parity check. |
+| **Phase 2** | Bring up GCC 2.7.2 + fixed `config-saturn` via CMake (Win32 MSVC & Linux `x86_64`) | **Complete** | Full CMake overlay (`src/gcc/`) builds all 14 generators, `cpp`, `cc1`, and `xgcc` (with auto-prefix discovery); 14 C samples, BCD FP folding, and full C-to-HP48 binary link (`hello`) passing in CTest. |
+| **Phase 3** | Native 64-bit Windows (`x64` MSVC `LLP64`) hardening for GCC core | Pending | Next milestone (`intptr_t` / 64-bit `HOST_WIDE_INT` audit + bit-for-bit `.s`/`.o` parity check against x86 oracle). |
 | **Phase 4** | Target runtime libraries, clean `libgcc1` & automated Saturn emulator tests | Pending | Re-implement missing `libgcc1` helpers cleanly; reuse `kasm` emulator harness. |
 | **Phase 5** | HP49G target support (`rom_hp49.h`, `GCCLDD49`, `"HPHP49-C"`, `libgraph`) | Pending | Verified against `kasm/kasm/share/entry49.a`. |
 | **Phase 6** | Linux verification, CI & polish | Pending | GitHub Actions matrix (MSVC `x64` + Ubuntu `x86_64`). |
@@ -37,4 +37,16 @@ Tracking progress against the roadmap in [`doc/feasibility.md`](feasibility.md).
 - Ported `objdump` (`src/binutils/objdump/{objdump.cpp,disasm.h,disasm.c}`):
   - Eliminated `bool.cc` probe and `<unistd.h>` / missing `O_BINARY` bug; added `"HPHP49-"` binary support and `--hp` / `--class` disassembly flags.
 - Added CTest suite (`tests/unit/test_binutils_common.cpp` and `tests/unit/test_binutils_pipeline.py`) verifying unit primitives, `GCCLDD.s`, `len1.S`–`len3.S`, `crt0.s`, multi-module static/shared linking, macros, CRLF, `"ABCD"` literal decoding, and `objdump` output.
+
+## Phase 2 Log
+- Created unified host configuration `src/gcc/config/host/xm-host.h` supporting Windows MSVC (`x86`/`x64`) and Linux (`x86_64`), fixing UCRT `X_OK` crash (`#define X_OK 4` on `_WIN32`) and setting `OBJECT_SUFFIX ".o"`.
+- Ported and fixed Saturn target backend in `src/gcc/config/saturn/` (`local-hp48.h`, `saturn.c`, `saturn.md`):
+  - Reordered `struct saturn_real` to a consistent 16-byte layout on all 32/64-bit ABIs (preventing `CONST_DOUBLE` RTL overflow).
+  - Fixed `RETURN_POPS_ARGS`, `bcopy` -> `memcpy`, `HOST_WIDE_INT` print formats, `fake_indexed_addressing` OOB read, `saturn_real_add` struct mismatch, `saturn_real_div` arity bug, `saturn_real_from_ulong` `data[15]` buffer overflow, `saturn_real_from_uint` mantissa scale, `saturn_real_cmp` sign/exponent bugs, `REAL_VALUE_NEGATIVE`, `saturn_output_ascii` unsigned octal cast, and `saturn.md` (`___extendti` typo & `negti2` mode mismatch).
+- Created minimal overlay in `src/gcc/overrides/` over pristine `gcc-2.7.2/`:
+  - `rtl.c` (`BITS_PER_FLOAT_BYTE` patch) and `real.c` (`EXTERNAL_REAL_EMULATION` patch) matching `patches-2.7.2`.
+  - `getpwd.c` (portable `_getcwd`/`getcwd`), `spawnv.c` (`intptr_t` process handles, space/quote escaping, `hp48_get_exe_dir`), and `gcc.c` (auto-resolving `GCC_EXEC_PREFIX` from executable directory, proper Win32 `_cwait` exit-code handling).
+- Authored `src/gcc/CMakeLists.txt` building all 11 `gen*` tools, 3 `bi-*` tools, `cpp`, `cc1`, and `xgcc` (staging `specs`, `as`, and `ld` alongside `xgcc`).
+- Added `tests/unit/test_gcc_compile.py` (CTest `gcc_saturn_compile_e2e`): verified BCD float constant folding, all 14 original C samples, and a full C-to-HP48 executable link (`hello` -> 965 bytes, linked against `libgcc.sl` + `GCCLDD`) with `3/3` tests passing on MSVC x86.
+
 

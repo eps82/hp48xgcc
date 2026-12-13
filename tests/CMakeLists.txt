@@ -28,3 +28,14 @@ if(HP48XGCC_BUILD_BINUTILS)
     message(WARNING "Python3 not found: skipping binutils_pipeline_e2e CTest registration")
   endif()
 endif()
+
+if(HP48XGCC_BUILD_GCC AND HP48XGCC_BUILD_BINUTILS AND Python3_FOUND)
+  add_test(NAME gcc_saturn_compile_e2e
+    COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_gcc_compile.py"
+      --xgcc-exe "$<TARGET_FILE:xgcc>"
+      --clld-exe "$<TARGET_FILE:clld>"
+      --objdump-exe "$<TARGET_FILE:saturn-objdump>"
+      --orig-src "${HP48XGCC_ORIG_SOURCE_DIR}"
+  )
+endif()

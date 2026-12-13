@@ -1,0 +1,14 @@
+*cpp:
+%{v}
+
+*asm:
+%{exe}
+
+*link_command:
+%{!fsyntax-only: \
+ %{!c:%{!M:%{!MM:%{!E:%{!S:ld %l %X %{o*} %{A} %{d} %{e*} %{m} %{N} %{n} \
+			%{v} %{r} %{s} %{t} %{u*} %{x} %{z} %{Z} \
+			%{!nostdlib:%D} \
+			%{!A:%{!nostartfiles:%{!nostdlib:%S}}} \
+			%{static:} %{shared:-shared}\
+			%{L*:} %{T*} %o %{!nostdlib:-lc -lgcc} }}}}}}

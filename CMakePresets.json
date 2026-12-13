@@ -27,6 +27,7 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "HP48XGCC_BUILD_BINUTILS": "ON",
+        "HP48XGCC_BUILD_GCC": "ON",
         "HP48XGCC_BUILD_TESTS": "ON"
       }
     },
@@ -51,6 +52,7 @@
       "binaryDir": "${sourceDir}/build/win-msvc-x86",
       "cacheVariables": {
         "HP48XGCC_BUILD_BINUTILS": "ON",
+        "HP48XGCC_BUILD_GCC": "ON",
         "HP48XGCC_BUILD_TESTS": "ON"
       }
     },
@@ -75,6 +77,7 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "HP48XGCC_BUILD_BINUTILS": "ON",
+        "HP48XGCC_BUILD_GCC": "ON",
         "HP48XGCC_BUILD_TESTS": "ON"
       }
     },
@@ -89,6 +92,7 @@
         "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "HP48XGCC_BUILD_BINUTILS": "ON",
+        "HP48XGCC_BUILD_GCC": "ON",
         "HP48XGCC_BUILD_TESTS": "ON"
       }
     }
