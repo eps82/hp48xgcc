@@ -200,7 +200,9 @@ extern char *sys_errlist[];
 extern char *strerror();
 #endif
 
+#ifndef _WIN32
 extern int execv (), execvp ();
+#endif
 
 /* If a stage of compilation returns an exit status >= 1,
    compilation of that file ceases.  */

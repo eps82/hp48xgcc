@@ -114,6 +114,27 @@ def test_bcd_float_constant_folding(xgcc: Path, workdir: Path):
     print("  [PASS] BCD floating-point constant emission & compile-time folding verified")
 
 
+def test_64bit_constants_and_bitfields(xgcc: Path, workdir: Path):
+    """Regression test: 64-bit CONST_INT (TImode) must NOT truncate to 32 bits on x64 hosts."""
+    c_file = workdir / "const64.c"
+    c_file.write_text(
+        "unsigned long long g_val = 0x123456789ABCDEF0ULL;\n"
+        "unsigned long long g_mask = 0xFFFFFF00000FFFFFULL;\n"
+        "unsigned long long get_big(void) { return 0xFEDCBA9876543210ULL; }\n"
+    )
+    s_file = workdir / "const64.s"
+    run([str(xgcc), "-O2", "-S", str(c_file), "-o", str(s_file)])
+    asm = s_file.read_text().lower()
+    assert "$123456789abcdef0" in asm, f"64-bit global g_val corrupted:\n{asm}"
+    assert "$ffffff00000fffff" in asm, f"64-bit global g_mask corrupted:\n{asm}"
+    assert "$fedcba9876543210" in asm, f"64-bit literal get_big corrupted:\n{asm}"
+    # Also assemble to verify CLASS accepts the emitted 16-nibble syntax cleanly
+    o_file = workdir / "const64.o"
+    run([str(xgcc), "-O2", "-c", str(c_file), "-o", str(o_file)])
+    assert o_file.read_bytes()[:4] == b"DLLC"
+    print("  [PASS] 64-bit integer constants & TImode initializers verified (no LLP64 truncation)")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--xgcc-exe", required=True, type=Path)
@@ -125,6 +146,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="hp48xgcc_gcc_test_") as td:
         workdir = Path(td)
         test_bcd_float_constant_folding(args.xgcc_exe, workdir)
+        test_64bit_constants_and_bitfields(args.xgcc_exe, workdir)
         test_compile_samples(args.xgcc_exe, args.objdump_exe, args.orig_src, workdir)
         test_full_c_link_to_hp48_binary(
             args.xgcc_exe, args.clld_exe, args.objdump_exe, args.orig_src, workdir

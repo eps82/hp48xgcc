@@ -534,10 +534,13 @@ saturn_print_operand (file, x, code)
 	case 'P':
 	    if(CONSTANT_P(x))
 		fputc('#', file);
-	    fprintf (file, "%ld", (long) INTVAL(x));
+	    fprintf (file, "%lld", (long long) INTVAL(x));
 	    break;
 	case 'n':
-	    fprintf (file, "%ld", (long) (-INTVAL(x)));
+	    fprintf (file, "%lld", (long long) (-INTVAL(x)));
+	    break;
+	case 'W':
+	    fprintf (file, "$%016llx", (unsigned long long) INTVAL(x));
 	    break;
 	case 'L':
 	    fprintf (file, "$%lx00000000", (unsigned long)(INTVAL(x) & 0xFFFFFFFFU));
@@ -555,7 +558,7 @@ saturn_print_operand (file, x, code)
 	    fprintf (file, "$%02lx", (unsigned long)(INTVAL(x) & 0xff));
 	    break;
 	default:
-	    fprintf (file, "%ld", (long) INTVAL(x));
+	    fprintf (file, "%lld", (long long) INTVAL(x));
 	    break;
 	}
 	break;
@@ -621,7 +624,7 @@ restart:
 		  case 8:
 		    goto size_for_di;
 		  case 16:
-		    goto size_for_ti;
+		    goto size_for_ti_int;
 		  default:
 	            output_operand_lossage ("unknown size const_int operand");
 		    break;
@@ -663,6 +666,11 @@ restart:
 	        fprintf (file, "%ld", (long) INTVAL (x));
 	      break;
 
+	    size_for_ti_int:
+	    case TImode:
+	      fprintf (file, "$%016llx", (unsigned long long) INTVAL (x));
+	      break;
+
 	    default:
 	      output_operand_lossage ("unknown mode in const_int operand");
 	      break;
@@ -674,34 +682,22 @@ restart:
 	saturn_output_addr_const (file, XEXP (x, 0), size);
 	break;
 
-      size_for_ti:
       case CONST_DOUBLE:
 	if (GET_MODE (x) == VOIDmode)
 	  {
+#if HOST_BITS_PER_WIDE_INT == 64
+	    fprintf (file, "$%016llx", (unsigned long long) CONST_DOUBLE_LOW (x));
+#else
 	    if (CONST_DOUBLE_HIGH (x))
-	      fprintf (file,
-#if HOST_BITS_PER_WIDE_INT == HOST_BITS_PER_INT
-		       "$%x%08x",
-#else
-		       "$%lx%08lx",
-#endif
-		       CONST_DOUBLE_HIGH (x), CONST_DOUBLE_LOW (x));
+	      fprintf (file, "$%08lx%08lx",
+		       (unsigned long) (CONST_DOUBLE_HIGH (x) & 0xffffffffUL),
+		       (unsigned long) (CONST_DOUBLE_LOW (x) & 0xffffffffUL));
 	    else if (CONST_DOUBLE_LOW (x) < 0)
-	      fprintf (file,
-#if HOST_BITS_PER_WIDE_INT == HOST_BITS_PER_INT
-		       "$%x",
-#else
-		       "$%lx",
-#endif
-		       CONST_DOUBLE_LOW (x));
+	      fprintf (file, "$%08lx",
+		       (unsigned long) (CONST_DOUBLE_LOW (x) & 0xffffffffUL));
 	    else
-	      fprintf (file,
-#if HOST_BITS_PER_WIDE_INT == HOST_BITS_PER_INT
-		       "%d",
-#else
-		       "%ld",
+	      fprintf (file, "%ld", (long) CONST_DOUBLE_LOW (x));
 #endif
-		       CONST_DOUBLE_LOW (x));
 	  }
 	else
 	  output_operand_lossage ("floating constant misused");

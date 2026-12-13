@@ -748,7 +748,7 @@ read_rtx (infile)
 #if HOST_BITS_PER_WIDE_INT == HOST_BITS_PER_INT
 	tmp_wide = atoi (tmp_char);
 #else
-	tmp_wide = atol (tmp_char);
+	tmp_wide = (HOST_WIDE_INT) strtoll (tmp_char, NULL, 10);
 #endif
 	XWINT (return_rtx, i) = tmp_wide;
 	break;

@@ -413,7 +413,7 @@
 	(match_operand:TI 1 "general_operand" "n,q,bRqm,d,c"))]
   ""
   "@
-   move.1 #0,p\;move.16 #%1,%0\;move.1 #7,p
+   move.1 #0,p\;move.16 #%W1,%0\;move.1 #7,p
    move.w %1,%0
    move.w %1,%0
    move.w %1,%0

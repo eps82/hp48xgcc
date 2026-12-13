@@ -64,10 +64,11 @@ function(gcc_apply_c_flags target_name)
       _CRT_NONSTDC_NO_WARNINGS
       POSIX_C_SOURCE=0
     )
-    # Suppress legacy K&R / narrowing noise in upstream 1995 GCC code;
-    # pointer-truncation warnings are audited explicitly in Phase 3.
+    # Suppress legacy K&R / narrowing noise in upstream 1995 GCC code,
+    # while enforcing LLP64 pointer-truncation diagnostics (C4311/C4312/C4302) as errors.
     target_compile_options(${target_name} PRIVATE
       /W1
+      /we4311 /we4312 /we4302
       /wd4013 /wd4018 /wd4024 /wd4028 /wd4047 /wd4090 /wd4101 /wd4113
       /wd4133 /wd4146 /wd4244 /wd4267 /wd4273 /wd4996
     )

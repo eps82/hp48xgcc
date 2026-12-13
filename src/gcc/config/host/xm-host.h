@@ -129,6 +129,10 @@
   #define rindex strrchr
 #endif
 
+/* Ensure our 64-bit-safe obstack.h (PTR_INT_TYPE = ptrdiff_t) is loaded
+   before any upstream gcc-2.7.2/ file includes "obstack.h". */
+#include "../../overrides/obstack.h"
+
 /* Target machine description */
 #include "tm.h"
 
