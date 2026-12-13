@@ -1,0 +1,17 @@
+
+INSTALLATION:
+=============
+
+Required:
+
+- GNU-make
+- g++ >= 2.6.3 or (hopefully) any other excellent C++ compiler
+- libiostream.a >= 2.6 (distributed along with libg++.a >= 2.6)
+
+Procedure:
+
+cd to this directory, un-tar libLKV.tgz, read & possibly modify
+the GNUmakefile, then type "make".
+
+Report problems to Lutz Vieweg <lkv@mania.robin.de>
+

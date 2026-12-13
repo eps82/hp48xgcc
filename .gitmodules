@@ -1,0 +1,3 @@
+[submodule "kasm"]
+	path = kasm
+	url = https://github.com/eps82/kasm.git

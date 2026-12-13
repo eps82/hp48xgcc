@@ -1,0 +1,252 @@
+
+This is the full reference manual for hp48xgcc.
+Copyright (C) 1994 Alex Ramos. 
+
+$Id: hp48xgcc.doc,v 1.1.1.6 1995/07/11 22:12:10 alex Exp $
+
+CONTENTS:
+
+	# copyright, licensing
+	# installing from source release
+	# installing from binary release
+	# using the cross-compiler
+	# main
+	# unsigned vs. efficiency
+	# things you should know
+	# interfacing with assembly language
+	# expected c-torture failures
+
+# copyright, licensing
+
+	You are allowed to make and redistribute copies of this package,
+	under certain terms and conditions. Please read the enclosed
+	COPYING and COPYING.LIB files for details.
+
+	The author, Alex Ramos, may be reached at:
+
+		snail-mail: 1931 S Jackson St / Apt."S" / Tulsa, OK 74107 / USA
+		email: ramos@engr.latech.edu, alex_ramos@wiltel.com
+
+	Please note that CLASS, CLLD, and the LKV library were written
+	by Lutz Vieweg and are bound by a different licence.  Read the
+	documentation in usr/saturn/src/LKV and usr/saturn/src/class for
+	details.
+
+
+# installing from source release
+
+	Required: 
+		* gcc-supported system with about 50 Meg of FREE disk space.
+		* GNU Make (not BSD make, not SysV make, not SunOS make)
+
+		Systems which are known to work are:
+			Linux 1.2, HP-UX, SunOS, Solaris, Ultrix.
+		Systems known NOT to work are:
+			Linux 1.0
+		Systems which should work, everyone asks about, but nobody
+ 		has bothered to try:
+			VMS, MS-DOS.
+
+	1. Get all the parts:
+		A. This package (hp48xgcc-*.tar.gz)
+		B. The C/C++ front-end:
+			FTP aeneas.mit.edu /pub/gnu/gcc-2.7.x.tar.gz
+
+		MSDOS NOTE: Also get all the GNU text utilities (e.g.
+		sed, patch) and a 32-bit C compiler with 32-bit DOS
+		extender (i.e. the DJGPP package).  You also need a
+		Unix-style make (NOT the one that comes with the Borland
+		compiler, for example).
+
+	2. Configure file locations:
+
+		Edit the saturn Makefile and change the macro assignments
+		near the top where necessary.
+
+	3. Patch the C/C++ front-end source code:
+
+		A. Just type "make patch" in the saturn directory.
+
+		   Non-Linux NOTE: Be sure you're using GNU Make. To check
+		   this, type "make -v" and you should get something to the
+		   effect of:
+
+				GNU Make version <X.X.X>,
+				by Richard Stallman and Roland McGrath.
+
+		   On systems where GNU Make is installed under a different
+		   name (e.g. gmake), type: "gmake MAKE=gmake patch"
+
+		   NOTE: hp48xgcc has only been tested with GCC versions
+	                 for which there is a corresponding "patches" file
+			 in saturn/doc/.
+
+	4. Install cross-compiler and support files:
+
+		A. Move the saturn directory to its final location.
+		   A good place is /usr/local but anywhere will work.
+		   If you need to move the saturn directory again in
+	           the future, read about the "-B" option in the
+		   section "# using the cross-compiler".	
+
+		B. Type "make install".  The installation does not need
+		   further supervision from this point, but it'll take
+		   several minutes.
+
+		MSDOS NOTE: I suppose at some point you'll have to run
+		the CONFIGUR.BAT that comes with the front-end package.
+
+
+	5. Install target binaries (in the HP48):
+
+		A. Download all the files in saturn/download to
+		   the HP. There are only 2 gotchas, so watch out: 
+		   1. Use binary mode (Unix Kermit defaults to ASCII).
+		   2. Don't rename the files (not even to upper-case).
+		   There is a script called "send" in that directory
+		   which takes care of both of these potential problems.
+
+
+	6. That's it! Go find something to compile :-)
+
+		There are some examples in saturn/src/examples.
+		They all work, but the only interesting ones right now
+		are lcdtest and mandel.
+
+
+# installing from binary release
+
+	Required: Operating system matching the one for which the binary
+		  release was built, and some disk space (around 3 Meg??).
+
+	1. Extract the stuff from the tar file.
+	2. Download the target binaries to the HP, as per step 3 above.
+
+	PS.: If you don't have permission to /usr/local, you can still
+	     install the package, but it won't be as convenient to use,
+	     and you'll have to modify the example makefiles so they
+ 	     specify the "-B" option to xgcc.
+
+
+# using the cross-compiler
+
+	Just add saturn/bin to your PATH, and use 'xgcc' just like
+	you would use any other cross-compiler.
+
+		xgcc [options] [input files] [-o <output file>] ...
+
+	All standard GCC options are supported (read the GCC manual),
+	except "-g", "-p", and some others which don't make sense on
+	the HP environment.
+
+	If you have moved the saturn directory since installation,
+	you will be required to use the "-B" option with xgcc, like
+	this:
+
+		xgcc -B$(SATURN)/lib/gcc-lib/
+
+	where $(SATURN) is the new location of the saturn directory.
+	Don't forget the trailing "/" after the directory name (see above).
+
+
+# main
+
+	IN THIS VERSION, argc is always zero and argv is always NULL.
+	It will be fixed later.
+
+	In the meantime, use the macro _STACK to get to the HP's
+	data stack. e.g.:
+	
+		_STACK(0)
+
+	returns a pointer to the object that is at the top of the
+	stack. Warning: True C style - no bounds checking is made.
+	
+
+# unsigned vs. efficiency
+
+	Unsigned comparison is faster & smaller than signed comparison
+	on the HP48. That's because the Saturn processor doesn't have
+	signed arithmetic, and it has to be emulated.
+
+		short int i;
+		for(i=0; i<1000; ++i)  /* BAD */
+		
+		unsigned short int i;
+		for(i=0; i<1000; ++i)  /* GOOD */
+	
+		if (c >= 'A' && c <= 'Z') /* GOOD - chars are unsigned */
+
+
+# things you should know
+
+	- Datatype sizes for this implementation are:
+
+			char		8 bits
+			short		16 bits
+			int		32 bits
+			long		32 bits
+			long long	64 bits
+			float		64 bits
+			double 		64 bits 
+			long double	128 bits
+
+	- Unimplemented features:
+
+		long double
+
+		stdio, libc, libm
+
+	- Non-optimizing compilation is not supported. Therefore
+	  you must always use the -O2 (dash-oh-two) flag.
+
+	- Global variables retain their values *between* program
+	  executions.
+
+# interfacing with assembly language
+
+	This documentation might be out of date.
+	Just to be safe, check the value of PARM_ALLOC_ORDER in
+	saturn/src/xgcc/saturn.h before you depend on this:
+
+		frame pointer:		D1
+		stack pointer:		R1
+		struct value:		D
+		static chain:		D0
+		function parameters:	B, R0, R2, R3, R4. More on stack.
+		function return value:	C
+
+	The current implementation uses the "caller saves"
+	convention - all functions are free to clobber any
+	registers they wish, EXCEPT the frame and stack
+	pointers and the P register. The P register must be
+	restored to the value 7 before returning to the "C"
+	caller.
+
+
+# expected c-torture failures
+
+	This is for my own reference, as well as for anybody else
+	who wants to run the C-torture (v1.34) compiler test suite.
+
+	940409-1 (4)
+		This one is correct to fail. (Fails on all systems).
+
+
+	930326-1 (4)
+		"Initializer too complex" (gcc-2.6.x) (exit 1)
+		"Initializer not computable at load time" (gcc-2.7.0) (exit 1)
+
+		This is correct, because this test depends on byte pointers.
+		On usual systems the value is: (&f + 2) - (&f + 1), but
+		for the HP48 with 4 bit addressing the value to compute
+		would be ((&f + 4) - (&f + 2)) / 2
+		initializer_constant_valid_p () in c-typeck.c can only
+		handle PLUS_EXPR and MINUS_EXPR, *NOT* EXACT_DIV_EXPR.
+
+		(Try substituting 'char' with 'int', and gcc will fail
+		on any system).
+
+
+	Total: 8 expected failures.
+	

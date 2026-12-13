@@ -1,0 +1,15 @@
+
+The assembler, linker, and libraries for the saturn-hp-hp48 cross 
+compiler are available at:
+
+		ftp.engr.latech.edu:/pub/alex/hp48xgcc.tgz
+
+For information about the mailing list, write:
+	
+		saturn-request@engr.latech.edu
+
+The author and current maintainer of this machine description is:
+
+		Alex T. Ramos
+				email: ramos@engr.latech.edu
+				smail: P.O.Box 8366, Ruston, LA 71272

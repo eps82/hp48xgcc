@@ -1,0 +1,40 @@
+
+CC := xgcc
+override AS := $(CC) -c
+override LD := $(CC) -nostdlib
+override CFLAGS += -Wall -O2 -I../include
+override ASFLAGS := -I../include
+
+VERSION := $(shell $(CC) -dumpversion)
+LIBDIR  := ../../../lib/gcc-lib/saturn-local-hp48/$(VERSION:=)
+
+HPDIR    := ../../download
+
+
+CP = install
+
+ifndef VARIABLES_ONLY
+
+chk:
+	ls -ld $(LIBDIR)
+
+lib: 	$(LIB)
+
+$(LIB): $(OBJS)
+	$(LD) -shared -o $(@:.slo=) $(OBJS)
+
+clean:
+	rm -f *.o a.out *.i *.sl *.slo $(LIB)
+
+$(LIBDIR)/$(LIB): $(LIB)
+	$(CP) $? $@
+
+$(HPDIR)/$(LIB:.slo=.sl): $(LIB:.slo=.sl)
+	$(CP) $? $@
+
+$(HPDIR):
+	mkdir -p $@
+
+install:  $(LIBDIR)/$(LIB) $(HPDIR) $(HPDIR)/$(LIB:.slo=.sl)
+
+endif

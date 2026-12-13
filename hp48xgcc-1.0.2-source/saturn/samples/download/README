@@ -1,0 +1,10 @@
+
+If this directory is empty now, it will be populated with downloadable
+and runnable C-compiled HP48 programs after you run "make install" in
+the parent (samples) directory.
+
+Don't forget to also download the libraries, from:
+
+	/usr/saturn-local-hp48/download
+
+Rename gccldd to GCCLDD if needed.

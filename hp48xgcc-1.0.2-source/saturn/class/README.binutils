@@ -1,0 +1,16 @@
+
+This is hp48-binutils - Compiler utilities for hp48xgcc.
+Here is the source for 'as' and 'ld'.
+(You must first install hp48xgcc before this can be useful)
+
+Building under UNIX:
+- make install
+
+Building under UNIX for use under DOS:
+- Run "make go32"
+- rename class.exe as.exe
+- rename clld.exe ld.exe
+- Move both to same directory as cpp.exe and cc1.exe
+
+Building under DOS:
+- You tell me!

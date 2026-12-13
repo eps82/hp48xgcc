@@ -1,0 +1,209 @@
+TESTING WITH COMPILATION SEQUENCE:
+Reading specs from /usr/local/home/alex/saturn/lib/gcc-lib/saturn-local/2.7.0/specs
+gcc version 2.7.0
+ /usr/local/src/gcc-2.7.0/cpp -lang-c -v -I/usr/local/src/gcc-2.7.0/include -isystem /usr/local/src/gcc-2.7.0/include -undef -D__GNUC__=2 -D__GNUC_MINOR__=7 -Dsaturn -D__saturn__ -D__saturn -Asystem(hp48) -Acpu(saturn) -Amachine(hp48) -D__CHAR_UNSIGNED__ -v ./../inst-check.c /tmp/cca00093.i
+GNU CPP version 2.7.0 (saturn-hp-hp48, CLASS assembler)
+GNU CPP version 2.7.0 (saturn-hp-hp48, CLASS assembler)
+#include "..." search starts here:
+#include <...> search starts here:
+ /usr/local/src/gcc-2.7.0/include
+ /usr/local/src/gcc-2.7.0/include
+ /usr/local/home/alex/saturn/lib/gcc-lib/saturn-local/2.7.0/include
+ /usr/local/home/alex/saturn/lib/gcc-lib/saturn-local/2.7.0/sys-include
+ /usr/local/home/alex/saturn/saturn-local/include
+End of search list.
+ /usr/local/src/gcc-2.7.0/cc1 /tmp/cca00093.i -quiet -dumpbase inst-check.c -version -o inst-check.s
+GNU C version 2.7.0 (saturn-hp-hp48, CLASS assembler) compiled by GNU C version 2.6.3.
+./zero-strct-1.c
+./packed-1.c
+./labels-1.c
+./init-2.c
+./init-1.c
+./goto-1.c
+./funcptr-1.c
+./combine-hang.c
+./calls.c
+./950607-1.c
+./950512-1.c
+./950329-1.c
+./950221-1.c
+./950124-1.c
+./950122-1.c
+./941113-1.c
+./941111-1.c
+./941019-1.c
+./941014-4.c
+./941014-3.c
+./941014-2.c
+./941014-1.c
+./940718-1.c
+./940712-1.c
+./940611-1.c
+./940409-1.c
+ERROR: 940409-1.c: compiler returns exit status 1 with: 
+ERROR: 940409-1.c: compiler returns exit status 1 with: -O
+ERROR: 940409-1.c: compiler returns exit status 1 with: -O2
+ERROR: 940409-1.c: compiler returns exit status 1 with: -O2 -fomit-frame-pointer -finline-functions
+./931203-1.c
+./931102-2.c
+./931102-1.c
+./931031-1.c
+./931018-1.c
+./931013-3.c
+./931013-2.c
+./931013-1.c
+./931004-1.c
+./931003-1.c
+./930927-1.c
+./930926-1.c
+./930714-1.c
+./930702-1.c
+./930623-2.c
+./930623-1.c
+./930621-1.c
+./930618-1.c
+./930611-1.c
+./930609-1.c
+./930607-1.c
+./930603-1.c
+./930602-1.c
+./930530-1.c
+./930529-1.c
+./930527-1.c
+./930525-1.c
+./930523-1.c
+./930513-3.c
+./930513-2.c
+./930513-1.c
+./930510-1.c
+./930506-2.c
+./930506-1.c
+./930503-2.c
+./930503-1.c
+./930427-2.c
+./930421-1.c
+./930411-1.c
+./930326-1.c
+ERROR: 930326-1.c: compiler returns exit status 1 with: 
+ERROR: 930326-1.c: compiler returns exit status 1 with: -O
+ERROR: 930326-1.c: compiler returns exit status 1 with: -O2
+ERROR: 930326-1.c: compiler returns exit status 1 with: -O2 -fomit-frame-pointer -finline-functions
+./930325-1.c
+./930222-1.c
+./930217-1.c
+./930210-1.c
+./930126-1.c
+./930120-1.c
+./930118-1.c
+./930117-1.c
+./930111-1.c
+./930109-2.c
+./930109-1.c
+./921227-1.c
+./921206-1.c
+./921203-2.c
+./921203-1.c
+./921202-2.c
+./921202-1.c
+./921126-1.c
+./921118-1.c
+./921116-2.c
+./921111-1.c
+./921109-3.c
+./921109-1.c
+./921103-1.c
+./921026-1.c
+./921024-1.c
+./921021-1.c
+./921019-1.c
+./921013-1.c
+./921012-2.c
+./921012-1.c
+./921011-2.c
+./921011-1.c
+./921004-1.c
+./920928-6.c
+./920928-5.c
+./920928-4.c
+./920928-3.c
+./920928-2.c
+./920928-1.c
+./920917-1.c
+./920909-1.c
+./920902-1.c
+./920831-1.c
+./920829-1.c
+./920828-1.c
+./920826-1.c
+./920825-2.c
+./920825-1.c
+./920821-2.c
+./920821-1.c
+./920820-1.c
+./920817-1.c
+./920809-1.c
+./920808-1.c
+./920806-1.c
+./920729-1.c
+./920723-1.c
+./920721-1.c
+./920711-1.c
+./920710-2.c
+./920706-1.c
+./920702-1.c
+./920701-1.c
+./920626-1.c
+./920625-2.c
+./920625-1.c
+./920624-1.c
+./920623-1.c
+./920617-2.c
+./920617-1.c
+./920615-1.c
+./920611-2.c
+./920529-1.c
+./920502-2.c
+./920502-1.c
+./920501-9.c
+./920501-8.c
+./920501-7.c
+./920501-6.c
+./920501-4.c
+./920501-3.c
+./920501-24.c
+./920501-23.c
+./920501-22.c
+./920501-21.c
+./920501-20.c
+./920501-2.c
+./920501-19.c
+./920501-18.c
+./920501-17.c
+./920501-16.c
+./920501-15.c
+./920501-13.c
+./920501-12.c
+./920501-11.c
+./920501-10.c
+./920501-1.c
+./920428-7.c
+./920428-6.c
+./920428-5.c
+./920428-4.c
+./920428-3.c
+./920428-2.c
+./920428-1.c
+./920415-1.c
+./920413-1.c
+./920411-2.c
+./920410-2.c
+./920410-1.c
+./920409-2.c
+./920409-1.c
+./920301-1.c
+./900516-1.c
+./900407-1.c
+./900313-1.c
+./900216-1.c
+./900116-1.c
+Test completed with 8 failures.
