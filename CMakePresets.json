@@ -1,0 +1,153 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 20,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "win-ninja-x64",
+      "displayName": "Windows MSVC x64 (Ninja)",
+      "description": "Fast Ninja build on Windows x64 (run from x64 Native Tools Command Prompt)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/win-ninja-x64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "HP48XGCC_BUILD_BINUTILS": "ON",
+        "HP48XGCC_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "win-ninja-x86",
+      "displayName": "Windows MSVC x86 (Ninja)",
+      "description": "Fast Ninja build on Windows x86 (run from x86 Native Tools Command Prompt)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/win-ninja-x86",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "HP48XGCC_BUILD_BINUTILS": "ON",
+        "HP48XGCC_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "win-msvc-x64",
+      "displayName": "Windows MSVC x64 (VS 2026)",
+      "description": "Native 64-bit Visual Studio 2026 build on Windows",
+      "generator": "Visual Studio 18 2026",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build/win-msvc-x64",
+      "cacheVariables": {
+        "HP48XGCC_BUILD_BINUTILS": "ON",
+        "HP48XGCC_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "win-msvc-x86",
+      "displayName": "Windows MSVC x86 (VS 2026)",
+      "description": "32-bit Win32 Visual Studio 2026 build (Phase 2 GCC 2.7.2 baseline)",
+      "generator": "Visual Studio 18 2026",
+      "architecture": "Win32",
+      "binaryDir": "${sourceDir}/build/win-msvc-x86",
+      "cacheVariables": {
+        "HP48XGCC_BUILD_BINUTILS": "ON",
+        "HP48XGCC_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "win-vs2022-x64",
+      "displayName": "Windows MSVC x64 (VS 2022)",
+      "description": "Native 64-bit Visual Studio 2022 build on Windows",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build/win-vs2022-x64",
+      "cacheVariables": {
+        "HP48XGCC_BUILD_BINUTILS": "ON",
+        "HP48XGCC_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "linux-gcc-x64",
+      "displayName": "Linux GCC x86_64",
+      "description": "Native 64-bit Linux build with GCC",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/linux-gcc-x64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "HP48XGCC_BUILD_BINUTILS": "ON",
+        "HP48XGCC_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "linux-clang-x64",
+      "displayName": "Linux Clang x86_64",
+      "description": "Native 64-bit Linux build with Clang",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/linux-clang-x64",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "HP48XGCC_BUILD_BINUTILS": "ON",
+        "HP48XGCC_BUILD_TESTS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "win-ninja-x64",
+      "configurePreset": "win-ninja-x64"
+    },
+    {
+      "name": "win-ninja-x86",
+      "configurePreset": "win-ninja-x86"
+    },
+    {
+      "name": "win-msvc-x64-debug",
+      "configurePreset": "win-msvc-x64",
+      "configuration": "Debug"
+    },
+    {
+      "name": "win-msvc-x64-release",
+      "configurePreset": "win-msvc-x64",
+      "configuration": "Release"
+    },
+    {
+      "name": "win-msvc-x86-release",
+      "configurePreset": "win-msvc-x86",
+      "configuration": "Release"
+    },
+    {
+      "name": "linux-gcc-x64",
+      "configurePreset": "linux-gcc-x64"
+    },
+    {
+      "name": "linux-clang-x64",
+      "configurePreset": "linux-clang-x64"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "win-ninja-x64",
+      "configurePreset": "win-ninja-x64",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "win-msvc-x64-debug",
+      "configurePreset": "win-msvc-x64",
+      "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-gcc-x64",
+      "configurePreset": "linux-gcc-x64",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}
